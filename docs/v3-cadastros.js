@@ -14,7 +14,7 @@ const PIX={cpf:'CPF',cnpj:'CNPJ',email:'E-mail',telefone:'Telefone',aleatoria:'C
 
 // campo: [nome no banco, rótulo, tipo, obrigatório, opções(emp)=>[[valor,texto]]]
 const TABS={
-  plano:{tabela:'plano_contas',nome:'Plano de contas',um:'conta',ordem:'codigo',campoAtivo:'ativa',novo:{tipo:'despesa',analitica:true,ativa:true},
+  plano:{tabela:'plano_contas',nome:'Plano de contas',um:'conta',fem:1,ordem:'codigo',campoAtivo:'ativa',novo:{tipo:'despesa',analitica:true,ativa:true},
     campos:[['codigo','Código','texto',1],['nome','Nome','texto',1],['tipo','Tipo','sel',1,()=>[['receita','Receita'],['despesa','Despesa']]],
       ['grupo_dre','Grupo da DRE','sel',0,()=>Object.entries(GRUPOS)],['analitica','Recebe lançamentos','bool'],['ativa','Ativa','bool']],
     nota:'O nome e o grupo da DRE que você define aqui são os que aparecem nos Indicadores, na Visão executiva e no Fluxo de caixa (a conta é reconhecida pelo código).',
@@ -106,12 +106,12 @@ async function vCadastros(){
    <section class="panel" style="margin-top:12px">
     <div class="cad-bar"><input type="search" id="cadQ" placeholder="Procurar em ${esc(T.nome.toLowerCase())}" value="${esc(K.q)}" aria-label="Procurar">
      ${nInat?`<label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cadInat" ${K.inativos?'checked':''}> Mostrar desativados (${nInat})</label>`:''}
-     ${pode?`<button class="btn" data-cad="novo">Novo ${esc(T.um)}</button><button class="btn ghost" data-cad="importar">Importar Excel</button>`:''}<button class="btn ghost" data-cad="exportar">Exportar Excel</button></div>
+     ${pode?`<button class="btn" data-cad="novo">${T.fem?'Nova':'Novo'} ${esc(T.um)}</button><button class="btn ghost" data-cad="importar">Importar Excel</button>`:''}<button class="btn ghost" data-cad="exportar">Exportar Excel</button></div>
     <div id="cadImp"></div>
     ${daBase.length?`<div class="cad-imp"><b>${daBase.length} conta${daBase.length>1?'s':''} da base de dados ainda fora do plano</b><p style="margin:4px 0 8px">Traga para cá para poder renomear ou mudar o grupo da DRE. Nada é apagado.</p><button class="btn" data-cad="trazer-base">Trazer contas da base</button></div>`:''}
     ${T.nota?`<p class="hint" style="margin:0 0 8px">${T.nota}</p>`:''}
     ${vis.length?`<div style="overflow-x:auto"><table class="cad-tab"><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>${vis.map(r=>`<tr class="${r.ativo===false?'off':''}">${cols.map((c,i)=>`<td>${i===0?`<b>${esc(valorTela(T,c,r,emp))}</b>`:esc(valorTela(T,c,r,emp))}${i===0&&r.ativo===false?' <span class="chip mute">desativado</span>':''}</td>`).join('')}<td style="text-align:right">${pode?`<button class="linkbtn" data-cadedit="${r.id}">Alterar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`
-      :`<p class="hint" style="margin:8px 0">${rs.length?'Nada encontrado com esse filtro.':'Nenhum '+esc(T.um)+' cadastrado ainda.'}</p>`}
+      :`<p class="hint" style="margin:8px 0">${rs.length?'Nada encontrado com esse filtro.':(T.fem?'Nenhuma ':'Nenhum ')+esc(T.um)+(T.fem?' cadastrada':' cadastrado')+' ainda.'}</p>`}
    </section>
    <h2 style="font-size:15px;margin:20px 0 0">Outros cadastros</h2>
    <div class="cad-at">${ATALHOS.filter(([r])=>TITULOS[r]&&podeVer(r)).map(([r,n,d])=>`<button data-v3go="${r}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`}
@@ -121,7 +121,7 @@ function formulario(r){const T=TABS[K.tab],emp=K.emp;const novo=!r;r=r||{...(T.n
     if(tp==='bool')return `<div class="field"><label style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" name="${n}" ${v?'checked':''}> ${rot}</label></div>`;
     if(tp==='sel')return `<div class="field"><label for="${id}">${rot}</label><select id="${id}" name="${n}" ${ob?'required':''}>${ob?'':'<option value="">—</option>'}${ops(emp).map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select></div>`;
     return `<div class="field${n==='nome'||n==='endereco'?' wide':''}"><label for="${id}">${rot}${ob?'':' <span class="hint">(opcional)</span>'}</label><input id="${id}" name="${n}" ${tp==='num'?'inputmode="decimal"':tp==='email'?'type="email"':''} ${ob?'required':''} maxlength="200" value="${esc(v==null?'':tp==='num'?String(v).replace('.',','):v)}"></div>`};
-  drawer(`<h3>${novo?'Novo '+esc(T.um):'Alterar '+esc(T.um)}</h3><form data-cad-form="${novo?'':r.id}" class="form-grid">${T.campos.map(campo).join('')}
+  drawer(`<h3>${novo?(T.fem?'Nova ':'Novo ')+esc(T.um):'Alterar '+esc(T.um)}</h3><form data-cad-form="${novo?'':r.id}" class="form-grid">${T.campos.map(campo).join('')}
    ${!novo&&T.temAtivo?`<div class="field wide"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="ativo" ${r.ativo!==false?'checked':''}> Ativo (desmarque para tirar das listas de escolha sem apagar)</label></div>`:''}
    <div class="wide" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">${novo?'Cadastrar':'Salvar'}</button><button type="button" class="btn ghost" data-acao="fechar">Cancelar</button>${novo?'':`<button type="button" class="btn ghost" data-cadexc="${r.id}" style="margin-left:auto;color:var(--bad)">Excluir</button>`}</div></form>`)}
 
