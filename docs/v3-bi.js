@@ -189,7 +189,7 @@ function linhasMatriz(D,visao,regime){
     const cs=porG[g].sort((a,b)=>String(INFO[a]?.codigo||a).localeCompare(String(INFO[b]?.codigo||b),undefined,{numeric:true}));
     const tot=f=>MESES.map((_,m)=>cs.reduce((a,c)=>a+((f[c]||zeros())[m]),0));
     out.push({tipo:'g',id:g,nome:nomeGrupo(g),vals:tot(M),orc:O?tot(O):null});
-    cs.forEach(c=>{out.push({tipo:'c',g,id:c,nome:c==='?'?'Conta removida':c,vals:(M[c]||zeros()).slice(),orc:O?(O[c]||zeros()).slice():null})})});
+    cs.forEach(c=>{out.push({tipo:'c',g,id:c,nome:c==='?'?'Conta removida':(INFO[c]?.nome||c),vals:(M[c]||zeros()).slice(),orc:O?(O[c]||zeros()).slice():null})})});
   const res=f=>MESES.map((_,m)=>somaM(f,m));
   out.push({tipo:'r',nome:'RESULTADO DO MÊS',vals:res(M),orc:O?res(O):null});
   return out}
@@ -284,7 +284,7 @@ async function vGestao(Dpre){
      <div class="v3-li"><span class="n">Margem líquida</span><span><b>${pct(dR.ml)}</b> <span class="hint">orç. ${dO.rl?pct(dO.ml):'–'}</span></span></div>`:'<p class="muted" style="margin:0">Nenhum mês fechado neste ano ainda.</p>'}
      ${Dpre?'':'<div style="margin-top:6px"><a class="v3-drill" href="#dre">Abrir DRE →</a></div>'}</div>
     <div class="panel"><div class="v3-ph"><div><h2>Maiores desvios</h2><p class="hint" style="margin:2px 0 0">contas que mais tiraram do resultado frente ao orçado · ${per}</p></div><button type="button" class="v3-drill" data-v3go="fluxo-bi" data-visao="comparativo" data-regime="competencia">Ver por mês →</button></div>
-     ${piores.length?piores.map(x=>{const r=(Math.abs(x.r)-Math.abs(x.o))/Math.abs(x.o);return `<div class="v3-li"><span class="n">${esc(x.c)}</span><span style="white-space:nowrap"><b style="color:${x.d<0?'var(--bad)':'var(--v3-in)'}">${x.d<0?'−':'+'}${k(Math.abs(x.d)).replace('-','')}</b> <span class="chip ${Math.abs(r)>.05?'bad':'warn'}">${r>=0?'+':''}${pct(r)}</span></span></div>`}).join(''):`<p class="muted" style="margin:0">${D.temOrc?'Sem desvios no período.':'Crie o orçamento para ver os desvios.'}</p>`}
+     ${piores.length?piores.map(x=>{const r=(Math.abs(x.r)-Math.abs(x.o))/Math.abs(x.o);return `<div class="v3-li"><span class="n" title="${esc(x.c)}">${esc(INFO[x.c]?.nome||x.c)}</span><span style="white-space:nowrap"><b style="color:${x.d<0?'var(--bad)':'var(--v3-in)'}">${x.d<0?'−':'+'}${k(Math.abs(x.d)).replace('-','')}</b> <span class="chip ${Math.abs(r)>.05?'bad':'warn'}">${r>=0?'+':''}${pct(r)}</span></span></div>`}).join(''):`<p class="muted" style="margin:0">${D.temOrc?'Sem desvios no período.':'Crie o orçamento para ver os desvios.'}</p>`}
      ${Dpre?'':'<div style="margin-top:6px"><a class="v3-drill" href="#orcamento">Abrir orçamento e forecast →</a></div>'}</div>
    </div>
    <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · forecast no caixa</h2><p class="hint" style="margin:2px 0 0">realizado${D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''}, projeção hachurada · linha roxa = saldo acumulado</p></div><button type="button" class="v3-drill" data-v3go="fluxo-bi" data-visao="forecast" data-regime="caixa">Abrir fluxo de caixa BI →</button></div>${grafico(D,'forecast','caixa')}</div>
