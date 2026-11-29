@@ -109,8 +109,10 @@ function normalizar(t,m){const out=[],erros={semConta:0,semData:0,semValor:0,sem
     out.push({tipo,c,comp:comp.slice(0,8)+'01',pag:data(g(m.pagamento)),v:r2(v),emp:String(g(m.empresa)??'').trim()})});
   return {rows:out,erros,contas}}
 // linhas gravadas (dados_linhas) → mesmo formato
+// o plano de contas da empresa (Cadastros) manda no nome e no grupo da DRE: a conta é achada pelo código
+function doPlano(l){if(!l.conta_codigo||typeof S==='undefined'||!S.contas)return null;return S.contas.find(c=>c.empresa_id===l.empresa_id&&c.codigo===l.conta_codigo)||null}
 function deLinhasSalvas(ls){const contas={};const rows=ls.map(l=>{const id=(l.conta_codigo?l.conta_codigo+' ':'')+l.conta_nome;
-  if(!contas[id]){const g=l.grupo_dre||(+l.valor>=0?'receita_bruta':'despesas_operacionais');contas[id]={id,codigo:l.conta_codigo||'',nome:l.conta_nome,grupo_dre:g,tipo:ehReceita(g)?'receita':'despesa'}}
+  if(!contas[id]){const p=doPlano(l);const g=p?.grupo_dre||l.grupo_dre||(+l.valor>=0?'receita_bruta':'despesas_operacionais');contas[id]={id,codigo:l.conta_codigo||'',nome:p?.nome||l.conta_nome,grupo_dre:g,tipo:ehReceita(g)?'receita':'despesa'}}
   return {tipo:l.tipo,c:contas[id],comp:l.competencia,pag:l.data_caixa,v:+l.valor,emp:l.unidade||''}});return {rows,contas}}
 const paraGravar=(rows,base,emp)=>rows.map(r=>({base_id:base,empresa_id:emp,tipo:r.tipo,competencia:r.comp,data_caixa:r.pag||null,conta_codigo:r.c.codigo||null,conta_nome:r.c.nome,grupo_dre:r.c.grupo_dre,valor:r.v,unidade:r.emp||null}));
 

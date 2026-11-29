@@ -14,6 +14,11 @@ const PIX={cpf:'CPF',cnpj:'CNPJ',email:'E-mail',telefone:'Telefone',aleatoria:'C
 
 // campo: [nome no banco, rótulo, tipo, obrigatório, opções(emp)=>[[valor,texto]]]
 const TABS={
+  plano:{tabela:'plano_contas',nome:'Plano de contas',um:'conta',ordem:'codigo',campoAtivo:'ativa',novo:{tipo:'despesa',analitica:true,ativa:true},
+    campos:[['codigo','Código','texto',1],['nome','Nome','texto',1],['tipo','Tipo','sel',1,()=>[['receita','Receita'],['despesa','Despesa']]],
+      ['grupo_dre','Grupo da DRE','sel',0,()=>Object.entries(GRUPOS)],['analitica','Recebe lançamentos','bool'],['ativa','Ativa','bool']],
+    nota:'O nome e o grupo da DRE que você define aqui são os que aparecem nos Indicadores, na Visão executiva e no Fluxo de caixa (a conta é reconhecida pelo código).',
+    chave:r=>F_(r.codigo)},
   centros:{tabela:'centros_custo',nome:'Centros de custo',um:'centro de custo',ordem:'nome',temAtivo:true,
     campos:[['codigo','Código','texto'],['nome','Nome','texto',1],['responsavel','Responsável','texto']],
     chave:r=>F_(r.codigo)||F_(r.nome)},
@@ -34,7 +39,12 @@ const TABS={
       ['conta_receita_id','Conta de receita','sel',0,emp=>contasDe(emp,'receita').map(c=>[c.id,c.codigo+' '+c.nome])],
       ['conta_custo_id','Conta de custo','sel',0,emp=>contasDe(emp,'despesa').map(c=>[c.id,c.codigo+' '+c.nome])],['controla_estoque','Controla estoque','bool']],
     chave:r=>F_(r.codigo)||F_(r.nome)},
+  empresa:{nome:'Empresa',view:'empresas'},
+  usuarios:{nome:'Usuários',view:'usuarios'},
 };
+// ordem das abas; no Gevans Dados ficam só as que o cliente usa
+const ORDEM=['plano','departamentos','centros','empresa','usuarios','parceiros','unidades','produtos'];
+const abas=()=>S.modoDados?ORDEM.slice(0,5):ORDEM;
 function F_(v){return String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim()}
 const ATALHOS=[['plano','Plano de contas','Contas, grupos da DRE, criar e desativar'],['bancos','Contas bancárias','Bancos, saldos iniciais e convênios'],['tributos','Impostos e maquininha','Regime, alíquotas e taxas de cartão'],['premissas-v3','Premissas de pagamento','Prazos de compra e recebimento'],['usuarios','Usuários e acessos','Quem entra e o que pode fazer'],['pessoas','Colaboradores','Equipe, salários e departamentos'],['empresas','Empresa','Dados cadastrais e CNPJ']];
 
@@ -58,7 +68,7 @@ const css=document.createElement('style');css.textContent=`
 // ---------- dados
 async function linhas(tab,emp,forcar){const ck=tab+':'+emp;if(!forcar&&K.cache[ck])return K.cache[ck];const T=TABS[tab];
   const {data,error}=await sb.from(T.tabela).select('*').eq('empresa_id',emp).order(T.ordem);if(error)throw error;K.cache[ck]=data;return data}
-async function contagens(emp){const out={};await Promise.all(Object.keys(TABS).map(async t=>{try{out[t]=(await linhas(t,emp)).filter(r=>r.ativo!==false).length}catch(e){out[t]='–'}}));return out}
+async function contagens(emp){const out={};await Promise.all(abas().filter(t=>!TABS[t].view).map(async t=>{try{out[t]=(await linhas(t,emp)).filter(r=>r.ativo!==false).length}catch(e){out[t]='–'}}));return out}
 async function depoisDeGravar(){K.cache={};await carregarCadastros();render(true)}
 // cadastros desativados saem das listas de escolha do app, mas os nomes continuam nos relatórios
 if(typeof carregarCadastros==='function'){const orig=carregarCadastros;carregarCadastros=async function(){await orig.apply(this,arguments);
@@ -68,24 +78,37 @@ if(typeof carregarCadastros==='function'){const orig=carregarCadastros;carregarC
     S.parceirosInat=S.parceiros.filter(x=>sp.has(x.id));S.parceiros=S.parceiros.filter(x=>!sp.has(x.id));
     S.produtosInat=S.produtos.filter(x=>sr.has(x.id));S.produtos=S.produtos.filter(x=>!sr.has(x.id))}catch(e){console.warn('cadastros inativos',e)}}}
 
+// contas que vêm das bases do Gevans Dados (Conexões) e ainda não estão no plano da empresa
+async function contasDaBase(emp,plano){const ck='base:'+emp;let data=K.cache[ck];
+  if(!data){data=[];for(let i=0;i<200;i++){const {data:d,error}=await sb.from('dados_linhas').select('conta_codigo,conta_nome,grupo_dre').eq('empresa_id',emp).not('conta_codigo','is',null).order('id').range(i*1000,i*1000+999);
+    if(error)return [];data.push(...d);if(d.length<1000)break}K.cache[ck]=data}const tem=new Set(plano.map(c=>c.codigo)),out=new Map();
+  for(const l of data){if(tem.has(l.conta_codigo)||out.has(l.conta_codigo))continue;const g=l.grupo_dre||null;
+    out.set(l.conta_codigo,{empresa_id:emp,codigo:l.conta_codigo,nome:l.conta_nome||l.conta_codigo,grupo_dre:g,tipo:g==='receita_bruta'?'receita':'despesa',analitica:true,ativa:true})}
+  return [...out.values()]}
+
 // ---------- tela
 const valorTela=(T,c,r,emp)=>{const v=r[c[0]];if(c[2]==='bool')return sim(v);if(c[2]==='num')return v==null?'':(typeof brl2!=='undefined'?brl2:brl).format(+v);
   if(c[2]==='sel'){const o=(c[4](emp)||[]).find(x=>x[0]===v);return o?o[1]:''}return v??''};
 async function vCadastros(){
   const emps=S.empresas;if(!emps.length)return semEmpresa();
-  if(!emps.some(e=>e.id===K.emp))K.emp=(selEmp()[0]||emps[0]).id;const emp=K.emp,T=TABS[K.tab],pode=podeEditar(emp);
+  if(!emps.some(e=>e.id===K.emp))K.emp=(selEmp()[0]||emps[0]).id;if(!abas().includes(K.tab))K.tab=abas()[0];const emp=K.emp,T=TABS[K.tab],pode=podeEditar(emp);
+  
+  const tabsHtml=ns=>`<div class="cad-tabs" role="tablist" style="margin-top:12px">${abas().map(k_=>`<button role="tab" aria-selected="${k_===K.tab}" data-cadtab="${k_}">${TABS[k_].nome}${ns[k_]!=null?`<span class="n">${ns[k_]}</span>`:''}</button>`).join('')}</div>`;
+  if(T.view){const [h,ns]=await Promise.all([VIEWS[T.view](),contagens(emp)]);return `<p class="hint" style="margin:0;max-width:720px">Tudo o que a empresa precisa cadastrar, num lugar só.</p>${tabsHtml(ns)}<div style="margin-top:12px">${h}</div>`}
   const [rs,ns]=await Promise.all([linhas(K.tab,emp),contagens(emp)]);
+  const daBase=K.tab==='plano'&&pode?await contasDaBase(emp,rs):[];
   const q=F_(K.q);const vis=rs.filter(r=>(K.inativos||r.ativo!==false)&&(!q||T.campos.some(c=>F_(valorTela(T,c,r,emp)).includes(q))));
   const cols=T.campos.filter(c=>!['pix_tipo','ncm','unidade','custo_padrao','conta_custo_id','email'].includes(c[0])).slice(0,5);
   const nInat=rs.filter(r=>r.ativo===false).length;
   const selE=emps.length>1?`<label class="hint">Empresa<br><select id="cadEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label>`:'';
   return `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end"><p class="hint" style="margin:0;max-width:720px">Tudo o que a empresa precisa cadastrar, num lugar só. Crie, altere, exclua ou desative${pode?'':' (seu acesso é só de consulta)'}.</p>${selE}</div>
-   <div class="cad-tabs" role="tablist" style="margin-top:12px">${Object.entries(TABS).map(([k_,t])=>`<button role="tab" aria-selected="${k_===K.tab}" data-cadtab="${k_}">${t.nome}<span class="n">${ns[k_]}</span></button>`).join('')}</div>
+   ${tabsHtml(ns)}
    <section class="panel" style="margin-top:12px">
     <div class="cad-bar"><input type="search" id="cadQ" placeholder="Procurar em ${esc(T.nome.toLowerCase())}" value="${esc(K.q)}" aria-label="Procurar">
      ${nInat?`<label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cadInat" ${K.inativos?'checked':''}> Mostrar desativados (${nInat})</label>`:''}
      ${pode?`<button class="btn" data-cad="novo">Novo ${esc(T.um)}</button><button class="btn ghost" data-cad="importar">Importar Excel</button>`:''}<button class="btn ghost" data-cad="exportar">Exportar Excel</button></div>
     <div id="cadImp"></div>
+    ${daBase.length?`<div class="cad-imp"><b>${daBase.length} conta${daBase.length>1?'s':''} da base de dados ainda fora do plano</b><p style="margin:4px 0 8px">Traga para cá para poder renomear ou mudar o grupo da DRE. Nada é apagado.</p><button class="btn" data-cad="trazer-base">Trazer contas da base</button></div>`:''}
     ${T.nota?`<p class="hint" style="margin:0 0 8px">${T.nota}</p>`:''}
     ${vis.length?`<div style="overflow-x:auto"><table class="cad-tab"><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}<th></th></tr></thead><tbody>${vis.map(r=>`<tr class="${r.ativo===false?'off':''}">${cols.map((c,i)=>`<td>${i===0?`<b>${esc(valorTela(T,c,r,emp))}</b>`:esc(valorTela(T,c,r,emp))}${i===0&&r.ativo===false?' <span class="chip mute">desativado</span>':''}</td>`).join('')}<td style="text-align:right">${pode?`<button class="linkbtn" data-cadedit="${r.id}">Alterar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`
       :`<p class="hint" style="margin:8px 0">${rs.length?'Nada encontrado com esse filtro.':'Nenhum '+esc(T.um)+' cadastrado ainda.'}</p>`}
@@ -93,7 +116,7 @@ async function vCadastros(){
    <h2 style="font-size:15px;margin:20px 0 0">Outros cadastros</h2>
    <div class="cad-at">${ATALHOS.filter(([r])=>TITULOS[r]&&podeVer(r)).map(([r,n,d])=>`<button data-v3go="${r}"><b>${n}</b><small>${d}</small></button>`).join('')}</div>`}
 
-function formulario(r){const T=TABS[K.tab],emp=K.emp;const novo=!r;r=r||{fornecedor:true,tipo:'produto'};
+function formulario(r){const T=TABS[K.tab],emp=K.emp;const novo=!r;r=r||{...(T.novo||{fornecedor:true,tipo:'produto'})};
   const campo=c=>{const [n,rot,tp,ob,ops]=c,v=r[n],id='cf_'+n;
     if(tp==='bool')return `<div class="field"><label style="display:flex;gap:8px;align-items:center;margin-top:22px"><input type="checkbox" name="${n}" ${v?'checked':''}> ${rot}</label></div>`;
     if(tp==='sel')return `<div class="field"><label for="${id}">${rot}</label><select id="${id}" name="${n}" ${ob?'required':''}>${ob?'':'<option value="">—</option>'}${ops(emp).map(([a,b])=>`<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`).join('')}</select></div>`;
@@ -141,13 +164,16 @@ document.addEventListener('click',async ev=>{
   const ex=ev.target.closest('[data-cadexc]');if(ex){const T=TABS[K.tab],id=ex.dataset.cadexc;
     if(ex.dataset.ok!=='1'){ex.dataset.ok='1';ex.textContent='Confirmar exclusão';return}
     const {error}=await sb.from(T.tabela).delete().eq('id',id);
-    if(error){if(error.code==='23503'&&T.temAtivo){ex.dataset.ok='';ex.outerHTML=`<button type="button" class="btn ghost" data-caddes="${id}" style="margin-left:auto">Desativar</button>`;toast('Este cadastro já foi usado em lançamentos ou outros registros. Use Desativar: ele sai das listas e continua nos relatórios.');return}toast(msgErro(error));return}
+    if(error){if(error.code==='23503'&&(T.temAtivo||T.campoAtivo)){ex.dataset.ok='';ex.outerHTML=`<button type="button" class="btn ghost" data-caddes="${id}" style="margin-left:auto">Desativar</button>`;toast('Este cadastro já foi usado em lançamentos ou outros registros. Use Desativar: ele sai das listas e continua nos relatórios.');return}toast(msgErro(error));return}
     fecharDrawer();toast('Excluído.');await depoisDeGravar();return}
-  const de=ev.target.closest('[data-caddes]');if(de){const {error}=await sb.from(TABS[K.tab].tabela).update({ativo:false}).eq('id',de.dataset.caddes);if(error){toast(msgErro(error));return}fecharDrawer();toast('Desativado.');await depoisDeGravar();return}
+  const de=ev.target.closest('[data-caddes]');if(de){const {error}=await sb.from(TABS[K.tab].tabela).update({[TABS[K.tab].campoAtivo||'ativo']:false}).eq('id',de.dataset.caddes);if(error){toast(msgErro(error));return}fecharDrawer();toast('Desativado.');await depoisDeGravar();return}
   const b=ev.target.closest('[data-cad]');if(!b)return;const a=b.dataset.cad;
   if(a==='novo')formulario(null);
   else if(a==='exportar')exportar();
   else if(a==='importar'){const i=document.createElement('input');i.type='file';i.accept='.xlsx,.xls,.csv';i.onchange=async()=>{try{await importar(i.files[0])}catch(e){toast(e.message)}};i.click()}
+  else if(a==='trazer-base'){b.disabled=true;b.textContent='Trazendo…';
+    try{const novas=await contasDaBase(K.emp,await linhas('plano',K.emp,true));if(novas.length){const {error}=await sb.from('plano_contas').insert(novas);if(error)throw error}
+      toast(novas.length+' conta'+(novas.length===1?'':'s')+' trazida'+(novas.length===1?'':'s')+' para o plano.');await depoisDeGravar()}catch(e){toast(msgErro(e));b.disabled=false;b.textContent='Trazer contas da base'}}
   else if(a==='imp-cancela'){K.imp=null;mostraImp()}
   else if(a==='imp-ok'){const T=TABS[K.tab],i=K.imp;b.disabled=true;b.textContent='Gravando…';
     try{if(i.novos.length){const {error}=await sb.from(T.tabela).insert(i.novos.map(d=>({...d,empresa_id:K.emp})));if(error)throw error}

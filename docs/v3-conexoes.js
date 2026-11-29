@@ -56,7 +56,7 @@ function blocoMapa(){const t=C.tabelas[C.t];if(!t)return '';const n=C.n;
    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-cx="salvar" ${n.rows.length?'':'disabled'}>Guardar na empresa</button><button class="btn ghost" data-cx="descartar">Descartar</button></div>
    <p class="hint" style="margin:6px 0 0">Se já existir uma base com o mesmo nome, ela é substituída.</p></div>`}
 async function blocoVer(emp){const b=C.cache.bases?.find(x=>x.id===C.ver);if(!b)return '';
-  if(C.cache.verId!==b.id){C.cache.linhas=await todos(()=>sb.from('dados_linhas').select('tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));C.cache.verId=b.id;C.ano=null}
+  if(C.cache.verId!==b.id){C.cache.linhas=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));C.cache.verId=b.id;C.ano=null}
   const {rows}=F.deLinhasSalvas(C.cache.linhas);if(!rows.length)return '';
   const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();if(!C.ano||!anos.includes(String(C.ano)))C.ano=F.anoPadrao(rows,HOJE);
   const D=F.montarD(rows,C.ano,{});window.V3BI.usar(D);
@@ -107,7 +107,7 @@ document.addEventListener('click',async ev=>{
   const cp=ev.target.closest('[data-cxcopia]');if(cp){try{await navigator.clipboard.writeText(cp.dataset.cxcopia);toast('Copiado.')}catch(e){toast('Selecione e copie manualmente.')}return}
   const vr=ev.target.closest('[data-cxver]');if(vr){C.ver=vr.dataset.cxver;await render(true);document.getElementById('cxVer')?.scrollIntoView({behavior:'smooth'});return}
   const xl=ev.target.closest('[data-cxxls]');if(xl){const b=C.cache.bases.find(x=>x.id===xl.dataset.cxxls);
-    const ls=await todos(()=>sb.from('dados_linhas').select('tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));
+    const ls=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));
     const ws=XLSX.utils.json_to_sheet(ls.map(l=>({Tipo:l.tipo==='orcado'?'Orçado':'Realizado','Competência':l.competencia,'Data pagamento':l.data_caixa||'','Código':l.conta_codigo||'',Conta:l.conta_nome,'Grupo DRE':F.GRUPOS[l.grupo_dre]||l.grupo_dre||'',Valor:+l.valor,Empresa:l.unidade||''})));
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Lançamentos');XLSX.writeFile(wb,'base-'+F.norm(b.nome).replace(/[^a-z0-9]+/g,'-')+'.xlsx');return}
   const dl=ev.target.closest('[data-cxdel]');if(dl){if(dl.dataset.ok!=='1'){dl.dataset.ok='1';dl.textContent='Confirmar exclusão';setTimeout(()=>{dl.dataset.ok='';dl.textContent='Excluir'},4000);return}
@@ -162,7 +162,7 @@ async function vIndicadores(){
   const selEmpI=emps.length>1?`<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><label class="hint">Empresa<br><select id="indEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label></div>`:'';
   if(!bs.length)return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
   if(I.base&&!bs.some(b=>b.id===I.base))I.base='';
-  const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
+  const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
   const {rows}=F.deLinhasSalvas(I.cache[ck]);const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
   const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);
