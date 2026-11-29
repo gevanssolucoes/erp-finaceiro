@@ -560,7 +560,7 @@ async function vPerguntas(){const emps=S.empresas;if(!emps.length)return semEmpr
   const cbC=CDm.filter(x=>x.cb!=null&&x.rec>0.002*recMax).sort((a,b)=>b.cb-a.cb),pbN=EMm.filter(x=>x.pb>=0&&x.pb<99).length,pbNo=EMm.filter(x=>x.pb===99).length;
   const PQ=[['Quando o caixa acaba?',acaba>=0?mesI(acaba+10):'Não acaba até dez/28'],['Retorno do investimento',`${pbN} empresas fecham até dez/28${pbNo?` · ${pbNo} depois`:''}`],['Cidades que mais lucram',topC.slice(0,2).map(x=>x.c).join(' e ')||'—'],['Mais obra em aberto',obraF[0]?`${obraF[0].c} (${MI(obraF[0].v)})`:'—'],['Maior espera até receber',gap[0]?`${gap[0].g} meses · ${nomeEm(gap[0].e)}`:'—'],['Regional que mais cresce (5 anos)',RG5[0]?.r||'—'],['Melhor custo-benefício',cbC[0]?`${cbC[0].c} · R$ ${cbC[0].cb.toLocaleString('pt-BR',{maximumFractionDigits:2})} por R$ 1`:'—']];
   const ativos=PQF.some(([k])=>f[k].length);
-  return `<div class="v3 cxa pq px">
+  let html=`<div class="v3 cxa pq px">
    <div class="panel cxa-af" data-nao-imprime><div class="cxa-fgr">${PQF.map(([k,t])=>msel(k,t,it(k),f[k],{plural:'marcadas'})).join('')}
      <div class="hint">Período<br><div class="px-seg">${Object.entries(PER).map(([k,[n]])=>`<button type="button" data-pqx="per:${k}" class="${k===pk?'on':''}">${n}</button>`).join('')}</div></div>
      <span class="v3-acts"><button class="btn ghost" type="button" onclick="window.print()">Imprimir / PDF</button>${subirPQ}</span></div>${chipsSel(PQF.map(([k,t])=>[k,t,f[k]]))}</div>
@@ -574,7 +574,10 @@ async function vPerguntas(){const emps=S.empresas;if(!emps.length)return semEmpr
      <section class="panel"><div class="px-sh"><h3>Por cidade · ${esc(mNome)}</h3><span class="hint">top 12 · clique para filtrar</span></div>${tCd}</section></div>
    <section class="panel"><div class="px-sh"><h3>Por empresa</h3><span class="hint">clique no título da coluna para ordenar</span></div>${tEm}</section>
    <section class="panel"><div class="px-sh"><h3>Perguntas-chave</h3><span class="hint">respostas pelo forecast, com o filtro atual</span></div><div class="px-pq">${PQ.map(([q,a])=>`<div><span>${q}</span><b>${esc(a)}</b></div>`).join('')}</div></section>
-   <p class="cxa-mais">Fonte: ${esc(pq.fonte||'')}. Real até out/26; depois, forecast. Orçado de jan–out/26 comparado no total do período.</p></div>`}
+   <p class="cxa-mais">Fonte: ${esc(pq.fonte||'')}. Real até out/26; depois, forecast. Orçado de jan–out/26 comparado no total do período.</p></div>`;
+  // textos próprios da empresa (ex.: comércio troca "obra" por "mercadoria"), vindos da base
+  for(const [de,para] of (Array.isArray(pq.trocas)?pq.trocas:[]))if(de)html=html.split(String(de)).join(String(para??''));
+  return html}
 const cssPQ=document.createElement('style');cssPQ.textContent=`.px-cen{margin-bottom:14px}.px-cenb{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}.px-cenb .px-seg{margin:0}.px-in{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--ink-3)}.px-in input{width:132px;padding:5px 52px 5px 8px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px;background:var(--surface);color:var(--ink);font-variant-numeric:tabular-nums}.px-in{position:relative}.px-in em{position:absolute;right:8px;bottom:6px;font-style:normal;font-size:11px;color:var(--ink-3);pointer-events:none}
 .px-cmp{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px}.px-cmp span{color:var(--ink-3)}.px-cmp em{font-style:normal;font-weight:700;margin-right:10px}.px-cmp em.g{color:var(--good,#1f8a5b)}.px-cmp em.r{color:var(--bad,#c0392b)}
 .px-el{margin-bottom:14px}.px-el .chip.ok{background:#e3f4ea;color:#1f7a4f}.px-el .chip.warn{background:#fff1d6;color:#9a5b00}
