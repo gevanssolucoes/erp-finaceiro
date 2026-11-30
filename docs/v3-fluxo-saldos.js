@@ -2,7 +2,7 @@
 // Duas abas, montadas só com as bases da empresa (dados_linhas, realizado pela data de caixa), sem extrato bancário:
 //  · Fluxo de caixa: Seção › Grupo › Conta › Empresa, mês a mês, com saldo inicial, geração de caixa e saldo final
 //  · Saldos: por mês (e dia), saldo inicial, entradas, saídas, movimentado e saldo final + entradas × saídas por empresa
-// O saldo parte de um ponto conhecido: dados_paineis parte "saldos" ({data, unidades:{nome:valor}} ou {data,total})
+// O saldo parte de um ponto conhecido: saldo_partida dentro do painel (dados_paineis.conteudo.saldo_partida = {data, unidades:{nome:valor}} ou {data,total})
 // ou, se não houver, a soma dos saldos iniciais da conciliação do painel do Caixa e auditoria (dia 1 do mês).
 // Não muda nenhuma tela existente: é um item novo do menu.
 (()=>{
@@ -32,9 +32,9 @@ const css=document.createElement('style');css.textContent=`
 async function linhas(emp){const ck=emp+':';const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};
   if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck]}
 async function ancora(emp){if(P.cache['a:'+emp]!==undefined)return P.cache['a:'+emp];let a=null;
-  const {data}=await sb.from('dados_paineis').select('periodo,parte,conteudo').eq('empresa_id',emp).in('parte',['saldos','resumo']).order('periodo',{ascending:false});
-  const s=(data||[]).find(r=>r.parte==='saldos');
-  if(s&&s.conteudo?.data)a={data:s.conteudo.data,un:s.conteudo.unidades||null,total:s.conteudo.total??Object.values(s.conteudo.unidades||{}).reduce((x,y)=>x+ +y,0),fonte:s.conteudo.fonte||''};
+  const {data}=await sb.from('dados_paineis').select('periodo,parte,conteudo').eq('empresa_id',emp).in('parte',['perguntas','resumo']).order('periodo',{ascending:false});
+  const s=(data||[]).map(r=>r.conteudo?.saldo_partida).find(x=>x&&x.data);
+  if(s)a={data:s.data,un:s.unidades||null,total:s.total??Object.values(s.unidades||{}).reduce((x,y)=>x+ +y,0),fonte:s.fonte||''};
   else{const r=(data||[]).find(r=>r.parte==='resumo'&&r.conteudo?.conciliacao?.length);
     if(r){const [y,m]=r.periodo.split('-').map(Number);const d=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);
       a={data:d,un:null,total:r.conteudo.conciliacao.reduce((x,c)=>x+(+c.saldo_inicial||0),0),fonte:'saldo inicial dos bancos na conciliação de '+MS[m-1]+'/'+y}}}
