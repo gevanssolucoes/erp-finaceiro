@@ -154,7 +154,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
 
 // ---------- Indicadores: as bases da empresa no Painel gerencial e no Fluxo de caixa BI (tela principal do Gevans Dados)
 const I=S.indic=Object.assign({emp:null,base:'',tab:'gestao',ano:null,cache:{}},S.indic||{});
-async function vIndicadores(){
+async function vIndicadores(forcado){
   const emps=S.empresas;if(!emps.length)return semEmpresa();
   if(!emps.some(e=>e.id===I.emp))I.emp=(selEmp()[0]||emps[0]).id;const emp=I.emp;
   let bs;try{bs=await bases(emp)}catch(e){if(faltaMigracao(e))return vazio('Indicadores ainda não ativados','<p style="margin:0">Falta aplicar no banco a atualização 0030 (Gevans Dados).</p>');throw e}
@@ -165,12 +165,34 @@ async function vIndicadores(){
   const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
   const {rows}=F.deLinhasSalvas(I.cache[ck]);const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
-  const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);
+  const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   const topo=`<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
-    <div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>
+    ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['','Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${subir}</div></div>`;
-  return topo+(I.tab==='fluxo-bi'?await window.V3BI.telaFluxo(D):await window.V3BI.telaGestao(D))}
+  return topo+(aba==='dre'?telaDRE(D):aba==='fluxo-bi'?await window.V3BI.telaFluxo(D):await window.V3BI.telaGestao(D))}
+// ---------- DRE das bases (competência), com subtotais e análise vertical
+const DREV={realizado:'Realizado',forecast:'Realizado + previsão',orcado:'Orçado'};
+const DRE_LIN=[['receita_bruta','Receita bruta'],['deducoes','(−) Deduções'],['=','Receita líquida','rl'],['custos','(−) Custos'],['=','Lucro bruto'],['despesas_operacionais','(−) Despesas operacionais'],['=','Resultado operacional'],
+  ['resultado_financeiro','(±) Resultado financeiro'],['outras','(±) Outras receitas e despesas'],['=','Resultado antes do IR e CSLL'],['ir_csll','(−) IR e CSLL'],['=','Lucro líquido'],['nao_operacional','(±) Não operacional'],['_','(±) Sem grupo da DRE'],['=','Resultado final']];
+I.dreV=I.dreV||'realizado';I.dreAb=I.dreAb||{};
+function telaDRE(D){const B=window.V3BI,L=B.linhasMatriz(D,I.dreV,'competencia');const z=()=>Array(12).fill(0);
+  const G={},C={};L.forEach(l=>{if(l.tipo==='g')G[l.id]=l.vals;else if(l.tipo==='c')(C[l.g]=C[l.g]||[]).push(l)});
+  const soma=v=>v.reduce((a,b)=>a+b,0),vazio=m=>I.dreV==='realizado'&&m>=D.corte;
+  const k=v=>{const t=Math.round(v/1000);return t===0?'–':(t<0?'−':'')+Math.abs(t).toLocaleString('pt-BR')};
+  let acc=z(),rl=null;const rows=[];
+  for(const [g,n,tag] of DRE_LIN){if(g==='='){const v=acc.slice();if(tag==='rl')rl=v;rows.push({t:'s',n,v});continue}
+    if(g==='_'&&!G._)continue;const v=G[g]||z();acc=acc.map((a,i)=>a+v[i]);rows.push({t:'g',g,n,v,cs:C[g]||[]})}
+  const rlT=soma(rl||z());const av=v=>rlT?((soma(v)/rlT)*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'';
+  const tds=v=>MESES.map((_,m)=>`<td>${vazio(m)?'':k(v[m])}</td>`).join('')+`<td><b>${k(soma(v))}</b></td><td>${av(v)}</td>`;
+  const seg=`<div class="v3-seg" role="group" aria-label="Visão">${Object.entries(DREV).map(([a,b])=>`<button type="button" aria-pressed="${I.dreV===a}" data-drev="${a}">${b}</button>`).join('')}</div>`;
+  return `<div class="v3"><div class="panel"><div class="v3-ph"><div><h2>DRE ${D.a} · ${DREV[I.dreV]}</h2><p class="hint" style="margin:2px 0 0">R$ mil · competência · ${I.dreV==='realizado'&&D.corte<12?'realizado até '+MESES[Math.max(D.corte,1)-1]+'/'+String(D.a).slice(2)+' · ':''}clique no grupo para ver as contas · AV = % da receita líquida</p></div>${seg}</div>
+   <div class="v3-mx"><table><thead><tr><th>Conta</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th><th>AV</th></tr></thead><tbody>
+   ${rows.map(r_=>r_.t==='s'?`<tr style="font-weight:700"><td style="background:var(--surface-2)">${esc(r_.n)}</td>${tds(r_.v).replace(/<td>/g,'<td style="background:var(--surface-2)">')}</tr>`
+     :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}</td>${tds(c.vals)}</tr>`).join(''):'')).join('')}
+   </tbody></table></div></div></div>`}
+document.addEventListener('click',ev=>{const v=ev.target.closest('[data-drev]');if(v){I.dreV=v.dataset.drev;render(true);return}
+  const g=ev.target.closest('[data-dreg]');if(g){I.dreAb[g.dataset.dreg]=!I.dreAb[g.dataset.dreg];render(true)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-indtab]');if(t){I.tab=t.dataset.indtab;render(true)}});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}});
 // no Gestor, os links "abrir fluxo/comparativo" do painel das bases trocam de aba em vez de sair da tela
@@ -178,7 +200,12 @@ document.addEventListener('click',ev=>{const g=ev.target.closest('[data-v3go]');
 
 // ---------- registro no app
 if(!ROTAS.some(x=>x[0]==='indicadores'))ROTAS.push(['indicadores','Indicadores']);
-TITULOS.indicadores='Indicadores';VIEWS.indicadores=vIndicadores;
+TITULOS.indicadores='Indicadores';VIEWS.indicadores=()=>vIndicadores();
+// Fluxo de caixa e DRE nunca faltam: no Gevans Dados viram itens próprios do menu (no Gestor já existem as telas fluxo e dre)
+if(!ROTAS.some(x=>x[0]==='fluxo-dados'))ROTAS.push(['fluxo-dados','Fluxo de caixa']);
+if(!ROTAS.some(x=>x[0]==='dre-dados'))ROTAS.push(['dre-dados','DRE']);
+TITULOS['fluxo-dados']='Fluxo de caixa';VIEWS['fluxo-dados']=()=>vIndicadores('fluxo-bi');
+TITULOS['dre-dados']='DRE';VIEWS['dre-dados']=()=>vIndicadores('dre');
 if(!ROTAS.some(x=>x[0]==='conexoes'))ROTAS.push(['conexoes','Conexões de dados']);
 TITULOS.conexoes='Conexões de dados';VIEWS.conexoes=vConexoes;
 })();
