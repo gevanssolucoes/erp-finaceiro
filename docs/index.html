@@ -3102,9 +3102,9 @@ async function vUsuarios(){
   const vis=S.usrEmp?emps.filter(e=>e.id===S.usrEmp):emps;
   const daEmp=e=>us.filter(u=>!u.master&&u.acessos.some(a=>a.empresa_id===e.id));
   const naoMaster=us.filter(u=>!u.master),deps=(S.departamentos||[]).filter(d=>emps.some(e=>e.id===d.empresa_id));
-  const sit=u=>!u.ativo?'<span class="chip bad">Desativado</span>':!u.convite_aceito?'<span class="chip warn">Convite enviado</span>':'<span class="chip good">Ativo</span>';
+  const sit=u=>!u.ativo?'<span class="chip bad">Desativado</span>':u.senha_temporaria?(new Date(u.senha_temporaria.ate)<new Date()?'<span class="chip bad">Senha temporária vencida</span>':`<span class="chip warn">Senha temporária até ${new Date(u.senha_temporaria.ate).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`):!u.convite_aceito?'<span class="chip warn">Convite enviado</span>':'<span class="chip good">Ativo</span>';
   const ult=u=>u.ultimo_acesso?dataBR(u.ultimo_acesso.slice(0,10)):'–';
-  const tiles=[['Usuários ativos',naoMaster.filter(u=>u.ativo&&u.convite_aceito).length,'nas empresas que você administra'],['Convites pendentes',naoMaster.filter(u=>u.ativo&&!u.convite_aceito).length,'ainda não criaram a senha'],['Departamentos',deps.length,emps.length>1?`em ${emps.length} empresas`:'na empresa'],['Sem departamento',naoMaster.filter(u=>u.acessos.some(a=>!a.departamento_id)).length,'usuários para organizar']];
+  const tiles=[['Usuários ativos',naoMaster.filter(u=>u.ativo&&u.convite_aceito&&!u.senha_temporaria).length,'nas empresas que você administra'],['Convites pendentes',naoMaster.filter(u=>u.ativo&&(!u.convite_aceito||u.senha_temporaria)).length,'ainda não criaram a senha'],['Departamentos',deps.length,emps.length>1?`em ${emps.length} empresas`:'na empresa'],['Sem departamento',naoMaster.filter(u=>u.acessos.some(a=>!a.departamento_id)).length,'usuários para organizar']];
   const linhaU=(u,a)=>`<tr><td><b>${esc(u.nome||'')}</b><span class="unit">${esc(u.email)}</span></td>
       <td><span class="chip ${a.papel==='admin'?'info':'mute'}">${esc(PAPEL_CURTO[a.papel]||a.papel)}</span></td>
       <td class="wrap">${a.predios?.length?a.predios.map(p=>esc(predio(p)?.nome||'')).join(', '):'<span class="muted">Todas as unidades</span>'}${u.outras_empresas?`<span class="unit">+ ${u.outras_empresas} outra${u.outras_empresas>1?'s':''} empresa${u.outras_empresas>1?'s':''}</span>`:''}</td>
@@ -3150,7 +3150,7 @@ function formUsuario(uid,empPre){
     <div class="field wide"><label>Empresas, papel e departamento</label><div class="acc-lista">
       ${emps.map(e=>blocoAcesso(e,ac.find(a=>a.empresa_id===e.id),!u&&(empPre===e.id||emps.length===1))).join('')||'<span class="muted">Cadastre empresas primeiro.</span>'}</div></div>
     ${u?`<label class="wide" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="ativo" ${u.ativo?'checked':''}> Acesso ativo (desmarque para bloquear a entrada)</label>`:''}
-    <div class="wide" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">${u?'Salvar':'Enviar convite'}</button>${u?`<button type="button" class="btn ghost" data-acao="reenviar" data-email="${esc(u.email)}">Reenviar e-mail de acesso</button><button type="button" class="btn ghost" data-acao="gerar-link" data-email="${esc(u.email)}">Gerar link para WhatsApp</button>`:''}<button type="button" class="btn ghost" data-acao="fechar">Cancelar</button></div></form>`);
+    <div class="wide" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">${u?'Salvar':'Cadastrar e gerar senha temporária'}</button>${u?`<button type="button" class="btn ghost" data-acao="reenviar" data-email="${esc(u.email)}">Reenviar e-mail de acesso</button><button type="button" class="btn ghost" data-acao="gerar-link" data-email="${esc(u.email)}">Gerar senha temporária (48 h)</button>`:''}<button type="button" class="btn ghost" data-acao="fechar">Cancelar</button></div></form>`);
 }
 
 // ===================== Gestão de pessoas · Colaboradores
@@ -3311,8 +3311,8 @@ const FORMS_PES={
     const base={nome:f.nome.value.trim(),acessos};
     if(f.dataset.uid){await chamarAdmin({acao:'atualizar',usuario_id:f.dataset.uid,ativo:f.ativo.checked,...base});toast('Acesso atualizado.')}
     else{if(!acessos.length)return toast('Marque pelo menos uma empresa.');const r=await chamarAdmin({acao:'convidar',email:f.email.value.trim(),redirectTo:BASE_URL,...base});
-      if(r?.link){S.usuarios=null;mostrarLink(f.email.value.trim(),r.link,true);return}
-      toast(r?.existente?'Esta pessoa já tinha cadastro: acesso liberado.':'Convite enviado para '+f.email.value.trim()+'.')}
+      if(r?.senha){S.usuarios=null;mostrarLink(f.email.value.trim(),r,true);return}
+      toast(r?.existente?'Esta pessoa já tinha cadastro: acesso liberado. Ela entra com a senha que já usa.':'Usuário cadastrado.')}
     S.usuarios=null;fecharDrawer();render()},
   async colab(f){
     const cpf=soDig(f.cpf.value);if(cpf&&cpf.length!==11)return toast('O CPF precisa ter 11 dígitos.');
@@ -3420,7 +3420,7 @@ function telaAuth(modo,aviso=''){
       <div class="field"><label for="aSenha">Senha</label><input id="aSenha" name="senha" type="password" autocomplete="current-password" required></div>
       <button class="btn">Entrar</button></form>
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="linkbtn small" data-auth="esqueci">Esqueci minha senha</button><button class="linkbtn small" data-auth="primeiro">Primeiro acesso da conta master</button></div>
-      <p>O acesso é por convite. Se você recebeu um convite por e-mail, use o link dele para criar sua senha.</p>`,
+      <p>Primeiro acesso? Entre com o e-mail e a senha temporária que você recebeu. Em seguida o app pede para você criar a sua senha.</p>`,
     esqueci:`<h1>Recuperar senha</h1>${msg}<p>Enviaremos um link para você criar uma nova senha.</p><form data-form="esqueci" style="display:flex;flex-direction:column;gap:12px">
       <div class="field"><label for="aEmail">E-mail</label><input id="aEmail" name="email" type="email" required></div><button class="btn">Enviar link</button></form><button class="linkbtn small" data-auth="login">Voltar para o login</button>`,
     primeiro:`<h1>Primeiro acesso da conta master</h1>${msg}<p>Use só uma vez, para criar a senha da conta master. Os demais usuários entram por convite.</p><form data-form="primeiro" style="display:flex;flex-direction:column;gap:12px">
@@ -3432,15 +3432,24 @@ function telaAuth(modo,aviso=''){
       <div class="field"><label for="aSenha">Nova senha (mínimo 8 caracteres)</label><input id="aSenha" name="senha" type="password" minlength="8" autocomplete="new-password" required></div>
       <div class="field"><label for="aSenha2">Repita a senha</label><input id="aSenha2" name="senha2" type="password" minlength="8" autocomplete="new-password" required></div>
       <button class="btn">Salvar senha e entrar</button></form>`,
+    temporaria:`<h1>Crie sua senha</h1>${msg}<p>Você entrou com a senha temporária. Para continuar, crie agora a sua senha pessoal. A senha temporária deixa de valer.</p><form data-form="definir" data-modo="temporaria" style="display:flex;flex-direction:column;gap:12px">
+      <div class="field"><label for="aSenha">Nova senha (mínimo 8 caracteres)</label><input id="aSenha" name="senha" type="password" minlength="8" autocomplete="new-password" required></div>
+      <div class="field"><label for="aSenha2">Repita a senha</label><input id="aSenha2" name="senha2" type="password" minlength="8" autocomplete="new-password" required></div>
+      <button class="btn">Salvar senha e entrar</button></form><button class="linkbtn small" data-auth-sair="1">Sair</button>`,
     erro:`<h1>Não foi possível abrir o app</h1>${msg}<p>Verifique sua conexão e recarregue a página.</p>`,
   };
   a.innerHTML=`<div class="auth-card">${marca}${T[modo]}</div>`;
   a.querySelector('input:not([readonly])')?.focus();
 }
 // convidado que ainda não criou a senha (ex.: abriu o link duas vezes ou fechou a tela): pede a senha antes de entrar
-const precisaSenha=u=>!!(u&&u.invited_at&&!u.user_metadata?.senha_definida&&new Date(u.invited_at)>new Date('2026-11-27T00:00:00Z'));
+// senha temporária (48 h) gerada por quem administra: no primeiro login a pessoa cria a própria senha
+const senhaTemp=u=>{const id=u?.app_metadata?.senha_temp_id;return !!id&&u.user_metadata?.senha_temp_ok!==id};
+const senhaTempVencida=u=>senhaTemp(u)&&Date.now()>new Date(u.app_metadata.senha_temp_ate||0).getTime();
+const precisaSenha=u=>senhaTemp(u)||!!(u&&u.invited_at&&!u.user_metadata?.senha_definida&&new Date(u.invited_at)>new Date('2026-11-27T00:00:00Z'));
+const marcaSenha=async()=>{let u=S.user;try{u=(await sb.auth.getUser()).data.user||u}catch(e){}return {senha_definida:true,senha_temp_ok:u?.app_metadata?.senha_temp_id||null}};
 async function entrar(user){
-  if(precisaSenha(user)&&!window.DEMO){telaAuth('senha');return}
+  if(senhaTempVencida(user)&&!window.DEMO){await sb.auth.signOut();telaAuth('login','Sua senha temporária venceu (ela vale 48 horas). Peça um novo acesso a quem administra a empresa.');return}
+  if(precisaSenha(user)&&!window.DEMO){S.user=user;telaAuth(senhaTemp(user)?'temporaria':'senha');return}
   S.user=user;
   const {data:perfil,error}=await sb.from('perfis').select('*').eq('usuario_id',user.id).maybeSingle();
   if(error){telaAuth('login',traduz(error));return}
@@ -3471,7 +3480,7 @@ async function iniciar(){
     sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){S.user=null;telaAuth('login')}});return}
   const {data:{session}}=await sb.auth.getSession();
   if(/access_token|error_description/.test(location.hash))history.replaceState(null,'',BASE_URL);
-  if(LINK_ERRO&&!session){telaAuth('login',/expired|invalid/i.test(decodeURIComponent(LINK_ERRO))?'O link do e-mail expirou ou já foi usado. Peça um novo em “Esqueci minha senha”.':decodeURIComponent(LINK_ERRO.replace(/\+/g,' ')));return}
+  if(LINK_ERRO&&!session){telaAuth('login',/expired|invalid/i.test(decodeURIComponent(LINK_ERRO))?'Este link já foi usado ou expirou. Se você já criou a sua senha, entre com ela. Se não, peça um novo em “Esqueci minha senha” ou peça uma senha temporária a quem administra a empresa.':decodeURIComponent(LINK_ERRO.replace(/\+/g,' ')));return}
   if(session&&(LINK_TIPO==='invite'||LINK_TIPO==='recovery')){telaAuth('senha');return}
   if(session)entrar(session.user);else telaAuth('login',LINK_TIPO==='signup'?'✓ E-mail confirmado. Entre com sua senha.':'');
   sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY')telaAuth('senha');if(ev==='SIGNED_OUT'){S.user=null;telaAuth('login')}});
@@ -3490,9 +3499,9 @@ const FORMS={
     if(error)return telaAuth('primeiro',traduz(error));
     if(data.session)return entrar(data.user);
     telaAuth('login','✓ Conta criada. Enviamos um e-mail de confirmação para '+MASTER_EMAIL+'. Clique no link e depois entre com a senha.')},
-  async definir(f){if(f.senha.value!==f.senha2.value)return telaAuth('senha','As senhas não são iguais.');
-    const {data,error}=await sb.auth.updateUser({password:f.senha.value,data:{senha_definida:true}});if(error)return telaAuth('senha',traduz(error));toast('Senha salva.');entrar(data.user)},
-  async 'senha-nova'(f){if(f.senha.value!==f.senha2.value)return toast('As senhas não são iguais.');const {error}=await sb.auth.updateUser({password:f.senha.value,data:{senha_definida:true}});if(error)return toast(traduz(error));fecharDrawer();toast('Senha alterada.')},
+  async definir(f){const md=f.dataset.modo||'senha';if(f.senha.value!==f.senha2.value)return telaAuth(md,'As senhas não são iguais.');
+    const {data,error}=await sb.auth.updateUser({password:f.senha.value,data:await marcaSenha()});if(error)return telaAuth(md,/different|same/i.test(error.message||'')?'A nova senha precisa ser diferente da senha temporária.':traduz(error));toast('Senha salva.');entrar(data.user)},
+  async 'senha-nova'(f){if(f.senha.value!==f.senha2.value)return toast('As senhas não são iguais.');const {error}=await sb.auth.updateUser({password:f.senha.value,data:await marcaSenha()});if(error)return toast(traduz(error));fecharDrawer();toast('Senha alterada.')},
   async lanc(f){
     const emp=f.empresa.value,c=conta(f.conta.value);let v=parseValor(f.valor.value);
     if(!c)return toast('Escolha a conta do plano.');if(isNaN(v)||!v)return toast('Informe um valor válido.');
@@ -3569,6 +3578,7 @@ document.addEventListener('click',async ev=>{
   if(document.getElementById('pop')&&!ev.target.closest('#pop')&&!ev.target.closest('#fEmp'))fecharPop();
   if(ev.target.dataset?.fundo){fecharDrawer();return}
   const au=ev.target.closest('[data-auth]');if(au){telaAuth(au.dataset.auth);return}
+  if(ev.target.closest('[data-auth-sair]')){await sb.auth.signOut();telaAuth('login');return}
   const per=ev.target.closest('[data-per]');if(per){const t=per.dataset.per,hm=+HOJE.slice(5,7)-1,base=S.per.tipo==='mes'?S.per.v:S.per.tipo==='tri'?3*S.per.v:(S.ano===+HOJE.slice(0,4)?hm:11);
     S.per={tipo:t,v:t==='tri'?Math.floor(base/3):t==='mes'?base:0};render();return}
   const dr=ev.target.closest('[data-dre]');if(dr){S.dreModo=dr.dataset.dre;render(true);return}
@@ -3611,8 +3621,8 @@ document.addEventListener('click',async ev=>{
   else if(ACOES_EXT[a])await ACOES_EXT[a](b);
   else if(ACOES_PES[a])await ACOES_PES[a](b);
   else if(a==='limpar-fx'){S.fx={cc:new Set(),pf:new Set(),ct:new Set()};fecharDrawer();if(typeof fecharFxPop==='function')fecharFxPop();atualizaFxBtn();render()}
-  else if(a==='gerar-link'){b.disabled=true;const r=await chamarAdmin({acao:'link',email:b.dataset.email,redirectTo:BASE_URL});mostrarLink(b.dataset.email,r.link,false)}
-  else if(a==='copiar-link'){const t=document.getElementById('linkAcesso');try{await navigator.clipboard.writeText(t.value);toast('Link copiado.')}catch(e){t.select();toast('Selecionei o link: copie com o menu do celular.')}}
+  else if(a==='gerar-link'){if(!confirm('Gerar uma senha temporária nova? A senha atual desta pessoa deixa de valer.'))return;b.disabled=true;const r=await chamarAdmin({acao:'link',email:b.dataset.email,redirectTo:BASE_URL});mostrarLink(b.dataset.email,r,false)}
+  else if(a==='copiar-link'){const t=document.getElementById('linkAcesso');try{await navigator.clipboard.writeText(t.value);toast('Mensagem copiada.')}catch(e){t.select();toast('Selecionei a mensagem: copie com o menu do celular.')}}
   else if(a==='reenviar'){b.disabled=true;await chamarAdmin({acao:'reenviar',email:b.dataset.email,redirectTo:BASE_URL});toast('E-mail de acesso reenviado para '+b.dataset.email+'.');b.disabled=false}
   }catch(err){console.error(err);toast(traduz(err));b.disabled=false}
 });
@@ -3621,9 +3631,12 @@ matchMedia('(max-width:640px)').addEventListener?.('change',()=>{if(S.user&&rota
 iniciar();
 </script>
 <script>
-function mostrarLink(email,link,novo){drawer(`<h3>Link de acesso · ${esc(email)}</h3><div class="effect">${novo?'O usuário foi cadastrado, mas o e-mail não pôde ser enviado (o servidor de e-mail ainda não está configurado). ':''}Envie este link para a pessoa pelo WhatsApp. Ao abrir, ela cria a própria senha. O link vale por 24 horas e funciona uma vez.</div>
-<div class="field wide"><label for="linkAcesso">Link</label><textarea id="linkAcesso" rows="4" readonly style="font-size:12px">${esc(link)}</textarea></div>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-acao="copiar-link">Copiar link</button><button class="btn ghost" data-acao="fechar">Fechar</button></div>`);render(true)}
+// mensagem pronta com link, login e senha temporária (vale 48 h) para enviar pelo WhatsApp
+function msgAcesso(email,r){const ate=new Date(r.expira).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  return `Olá! Seu acesso ao ${APP_NOME} está pronto.\n\nLink: ${r.link||BASE_URL}\nLogin: ${email}\nSenha temporária: ${r.senha}\n\nA senha temporária vale até ${ate} (48 horas). No primeiro acesso o app pede para você criar a sua senha.`}
+function mostrarLink(email,r,novo){const m=msgAcesso(email,r);drawer(`<h3>Acesso temporário · ${esc(email)}</h3><div class="effect">${novo?'Usuário cadastrado. ':''}Envie a mensagem abaixo para a pessoa. Ela entra com a senha temporária e o app pede para criar a senha dela. A senha temporária vale 48 horas. Depois disso, gere outra em Usuários.</div>
+<div class="field wide"><label for="linkAcesso">Mensagem</label><textarea id="linkAcesso" rows="8" readonly style="font-size:13px">${esc(m)}</textarea></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-acao="copiar-link">Copiar mensagem</button><a class="btn ghost" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(m)}">Abrir no WhatsApp</a><button class="btn ghost" data-acao="fechar">Fechar</button></div>`);render(true)}
 </script>
 <script src="cadastro.js"></script>
 <script src="cartao-cnpj.js"></script>

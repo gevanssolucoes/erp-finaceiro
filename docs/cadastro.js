@@ -83,10 +83,10 @@ window.criarEmpresaPadrao=async function(f){
   let link=null;
   if(umail){try{const r=await chamarAdmin({acao:'convidar',email:umail,redirectTo:BASE_URL,nome:f.unome.value.trim()||umail.split('@')[0],
       acessos:[{empresa_id:id,papel:f.upapel.value,departamento_id:null,predios:[]}],empresas:[id],papel:f.upapel.value,predios:[]});
-    if(r?.link)link=r.link}catch(e){avisos.push('convite não enviado ('+traduz(e)+')')}}
+    if(r?.senha)link=r}catch(e){avisos.push('usuário não cadastrado ('+traduz(e)+')')}}
   S.sel=new Set();S.usuarios=null;fecharDrawer();await recarregarCad();
   if(link){mostrarLink(umail,link,true);return}
-  toast((tipo==='pf'?'Cadastro criado':'Empresa criada')+' com plano de contas'+(banco?', conta bancária':'')+(umail?' e convite enviado':'')+'.'+(avisos.length?' Atenção: '+avisos.join('; ')+'.':''));
+  toast((tipo==='pf'?'Cadastro criado':'Empresa criada')+' com plano de contas'+(banco?', conta bancária':'')+(umail?' e usuário cadastrado':'')+'.'+(avisos.length?' Atenção: '+avisos.join('; ')+'.':''));
 };
 
 // ---------- editar dados da empresa

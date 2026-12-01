@@ -337,11 +337,14 @@ async function convidarAdmin(grupo,email,nome){
   if(p)await sb.from('grupos_admins').upsert({grupo_id:grupo,usuario_id:p.usuario_id});
   return r;
 }
+// senha temporária (48 h) gerada pelo servidor: no primeiro login a pessoa cria a própria senha
 function mostrarLink(email,r){
-  if(!r.link){toast('Convite enviado por e-mail para '+email+'.');fechar();return}
-  drawer(`<h2>Convite pronto</h2><p class="hint">O e-mail não pôde ser enviado automaticamente. Mande este link para ${esc(email)} pelo WhatsApp. Ele cria a senha e já entra nas empresas do cliente.</p>
-  <div class="copy"><input readonly value="${esc(r.link)}" id="lk"><button class="btn" data-acao="copiar">Copiar</button></div>
-  <a class="btn ghost" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Seu acesso ao Gevans Gestor: '+r.link)}">Abrir no WhatsApp</a>
+  if(!r.senha){toast(r.existente?'Esta pessoa já tinha cadastro: acesso liberado.':'Usuário cadastrado.');fechar();return}
+  const ate=new Date(r.expira).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const m=`Olá! Seu acesso ao Gevans está pronto.\n\nLink: ${r.link||APP_URL}\nLogin: ${email}\nSenha temporária: ${r.senha}\n\nA senha temporária vale até ${ate} (48 horas). No primeiro acesso o app pede para você criar a sua senha.`;
+  drawer(`<h2>Acesso pronto</h2><p class="hint">Mande esta mensagem para ${esc(email)} pelo WhatsApp. Ela entra com a senha temporária e o app pede para criar a senha dela. Vale 48 horas.</p>
+  <div class="copy"><textarea readonly id="lk" rows="8" style="width:100%;font:inherit;font-size:13px">${esc(m)}</textarea><button class="btn" data-acao="copiar">Copiar</button></div>
+  <a class="btn ghost" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(m)}">Abrir no WhatsApp</a>
   <div class="acts"><button class="btn" data-acao="fechar">Pronto</button></div>`);
 }
 
@@ -483,7 +486,7 @@ async function abrirUsuarios(emp){
   const daqui=S.usrs.filter(u=>u.acessos.some(a=>a.empresa_id===emp));
   const lin=daqui.map(u=>{const a=u.acessos.find(x=>x.empresa_id===emp);return `<tr><td class="wrap"><b>${esc(u.nome||'')}</b><span class="sub">${esc(u.email)}</span></td><td>${esc(PAPEIS[a.papel]||a.papel)}</td>
     <td>${!u.ativo?'<span class="chip bad">Bloqueado</span>':u.convite_aceito?'<span class="chip good">Ativo</span>':'<span class="chip warn">Convite pendente</span>'}</td>
-    <td><div class="ctrls"><button class="btn ghost sm" data-acao="usr-link" data-email="${esc(u.email)}">Link de acesso</button><button class="btn ghost sm" data-acao="usr-ativo" data-uid="${u.usuario_id}" data-emp="${emp}" data-v="${u.ativo?0:1}">${u.ativo?'Bloquear':'Desbloquear'}</button><button class="btn ghost sm" data-acao="usr-tirar" data-uid="${u.usuario_id}" data-emp="${emp}" style="color:var(--bad)">Tirar da empresa</button></div></td></tr>`}).join('');
+    <td><div class="ctrls"><button class="btn ghost sm" data-acao="usr-link" data-email="${esc(u.email)}">Senha temporária</button><button class="btn ghost sm" data-acao="usr-ativo" data-uid="${u.usuario_id}" data-emp="${emp}" data-v="${u.ativo?0:1}">${u.ativo?'Bloquear':'Desbloquear'}</button><button class="btn ghost sm" data-acao="usr-tirar" data-uid="${u.usuario_id}" data-emp="${emp}" style="color:var(--bad)">Tirar da empresa</button></div></td></tr>`}).join('');
   drawer(`<h2>Usuários · ${esc(e.nome_fantasia||e.razao_social)}</h2><p class="hint" style="margin:0">Quem é <b>Administrador</b> cuida de tudo dentro da empresa pelo app: cadastros, plano de contas, outros usuários e departamentos.</p>
     <div class="tbl-wrap"><table><thead><tr><th>Pessoa</th><th>Papel</th><th>Situação</th><th></th></tr></thead><tbody>${lin||'<tr><td colspan="4" class="empty">Ninguém nesta empresa ainda. Cadastre pelo menos um administrador.</td></tr>'}</tbody></table></div>
     <hr class="sep"><b>Novo usuário</b>
