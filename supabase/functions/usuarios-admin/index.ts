@@ -25,6 +25,14 @@ function lerAcessos(b: Corpo): AcessoEmp[] {
   return (b.empresas ?? []).map((e) => ({ empresa_id: e, papel: b.papel, predios: b.predios ?? [] }));
 }
 
+// Link para WhatsApp: aponta para o app com o token e só é usado quando a pessoa clica em "Criar minha senha".
+// O action_link do Supabase é consumido por quem abrir primeiro, inclusive a prévia do WhatsApp.
+function linkSeguro(p: { hashed_token?: string; verification_type?: string; action_link?: string } | undefined, redirectTo?: string) {
+  if (!p?.hashed_token || !redirectTo) return p?.action_link ?? null;
+  try { const u = new URL(redirectTo); u.hash = ""; u.searchParams.set("acesso", p.hashed_token); u.searchParams.set("tipo", p.verification_type === "recovery" ? "recovery" : "invite"); return u.toString(); }
+  catch { return p.action_link ?? null; }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -174,7 +182,7 @@ Deno.serve(async (req) => {
           if (g.error) g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: body.redirectTo } });
           if (g.error) return json({ erro: g.error.message }, 400);
           novo = { data: { user: g.data.user }, error: null } as typeof novo;
-          link = g.data.properties?.action_link ?? null;
+          link = linkSeguro(g.data.properties, body.redirectTo) ?? null;
         }
         const uid = novo.data.user!.id;
         if (body.nome) await admin.from("perfis").update({ nome: body.nome }).eq("usuario_id", uid);
@@ -206,7 +214,7 @@ Deno.serve(async (req) => {
         let g = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: body.redirectTo } });
         if (g.error) g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: body.redirectTo } });
         if (g.error) return json({ erro: g.error.message }, 400);
-        return json({ ok: true, link: g.data.properties?.action_link });
+        return json({ ok: true, link: linkSeguro(g.data.properties, body.redirectTo) });
       }
       case "reenviar": {
         const email = String(body.email ?? "").trim().toLowerCase();

@@ -3460,6 +3460,15 @@ async function entrar(user){
 async function iniciar(){
   if(!sb){telaAuth('erro','A biblioteca de acesso ao banco não carregou.');return}
   if(window.DEMO){document.getElementById('filtros').insertAdjacentHTML('afterbegin','<span class="demo">Demonstração · dados fictícios</span>');const {data,error}=await sb.auth.signInWithPassword({email:MASTER_EMAIL,password:'demo'});if(!error)return entrar(data.user)}
+  // link seguro (WhatsApp): o token só é usado quando a pessoa clica no botão, e não quando o WhatsApp ou o e-mail abrem a prévia do link
+  const qa=new URLSearchParams(location.search);if(qa.get('acesso')){telaAuth('login','');const card=document.querySelector('#auth .auth-card');
+    if(card){card.innerHTML=`<h2 style="margin:0 0 8px">Bem-vindo</h2><p class="hint" style="margin:0 0 16px">Clique no botão para criar a sua senha de acesso.</p><button class="btn" id="btAcesso" style="width:100%">Criar minha senha</button><p class="hint" id="msgAcesso" style="margin:12px 0 0"></p>`;
+      document.getElementById('btAcesso').onclick=async ev=>{const b=ev.currentTarget;b.disabled=true;b.textContent='Aguarde…';
+        const {error}=await sb.auth.verifyOtp({token_hash:qa.get('acesso'),type:qa.get('tipo')==='recovery'?'recovery':'invite'});
+        history.replaceState(null,'',BASE_URL);
+        if(error){telaAuth('login','Este link já foi usado ou expirou. Peça um novo link a quem administra a empresa.');return}
+        telaAuth('senha')}}
+    sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){S.user=null;telaAuth('login')}});return}
   const {data:{session}}=await sb.auth.getSession();
   if(/access_token|error_description/.test(location.hash))history.replaceState(null,'',BASE_URL);
   if(LINK_ERRO&&!session){telaAuth('login',/expired|invalid/i.test(decodeURIComponent(LINK_ERRO))?'O link do e-mail expirou ou já foi usado. Peça um novo em “Esqueci minha senha”.':decodeURIComponent(LINK_ERRO.replace(/\+/g,' ')));return}
