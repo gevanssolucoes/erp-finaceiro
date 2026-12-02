@@ -115,7 +115,7 @@ function doPlano(l){if(!l.conta_codigo||typeof S==='undefined'||!S.contas)return
 const soDRE=c=>/^(FAT|CMV)/i.test(c||'');
 function deLinhasSalvas(ls){const contas={};const rows=ls.map(l=>{const id=(l.conta_codigo?l.conta_codigo+' ':'')+l.conta_nome;
   if(!contas[id]){const p=doPlano(l);const g=p?.grupo_dre||l.grupo_dre||(+l.valor>=0?'receita_bruta':'despesas_operacionais');contas[id]={id,codigo:l.conta_codigo||'',nome:p?.nome||l.conta_nome,grupo_dre:g,tipo:ehReceita(g)?'receita':'despesa'}}
-  return {tipo:l.tipo,c:contas[id],comp:l.competencia,pag:l.data_caixa,v:+l.valor,emp:l.unidade||''}});return {rows,contas}}
+  return {tipo:l.tipo,c:contas[id],comp:l.competencia,pag:l.data_caixa,v:+l.valor,emp:l.unidade||'',b:l.base_id}});return {rows,contas}}
 const paraGravar=(rows,base,emp)=>rows.map(r=>({base_id:base,empresa_id:emp,tipo:r.tipo,competencia:r.comp,data_caixa:r.pag||null,conta_codigo:r.c.codigo||null,conta_nome:r.c.nome,grupo_dre:r.c.grupo_dre,valor:r.v,unidade:r.emp||null}));
 
 // ---------- linhas → D no formato do motor do Gestor (v3-bi.js), para usar as mesmas telas

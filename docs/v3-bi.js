@@ -271,6 +271,7 @@ async function vFluxoBI(Dpre){
    <div class="panel"><div class="v3-ph"><div><h2>Matriz · Grupo › Conta, mês a mês</h2><p class="hint" style="margin:2px 0 0">R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
      <div class="v3-acts" data-nao-imprime><button class="btn ghost" type="button" data-v3="abrir-todos">Abrir tudo</button><button class="btn ghost" type="button" data-v3="fechar-todos">Fechar tudo</button></div></div>
      ${matriz(D,v,rg)}</div>
+   ${Dpre&&window.Origem&&S.indic&&S.indic.notas?Origem.notas({ctx:'fluxo',rows:S.indic.notas.rows,bs:S.indic.notas.bs,ano:D.a}):''}
   </div>`}
 
 // ---------- tela: Painel geral (gerencial e operacional)
@@ -362,7 +363,7 @@ TITULOS.gestao='Painel geral';TITULOS['fluxo-bi']='Fluxo de caixa – análise';
 // nomes que dizem para que serve cada fluxo: diário (bancos, pago e em aberto) e análise (matriz, orçado, forecast)
 ROTAS.forEach(r=>{if(r[0]==='fluxo')r[1]='Fluxo de caixa diário';if(r[0]==='fluxo-bi')r[1]='Fluxo de caixa – análise'});TITULOS.fluxo='Fluxo de caixa diário';
 const ponteFluxo=(href,txt)=>`<p data-nao-imprime style="margin:0 0 10px;text-align:right"><a href="${href}" class="btn ghost" style="text-decoration:none">${txt}</a></p>`;
-if(VIEWS.fluxo){const vf=VIEWS.fluxo;VIEWS.fluxo=async()=>ponteFluxo('#fluxo-bi','Ver a análise: matriz, orçado e forecast →')+await vf()}
+if(VIEWS.fluxo){const vf=VIEWS.fluxo;VIEWS.fluxo=async()=>ponteFluxo('#fluxo-bi','Ver a análise: matriz, orçado e forecast →')+await vf()+(window.Origem?Origem.gestor:'')}
 VIEWS.gestao=vGestao;VIEWS['fluxo-bi']=vFluxoBI;
 ['gestao','fluxo-bi'].forEach(r=>{USA_EMP.add(r);USA_ANO.add(r)});
 window.v3Dados=dados;

@@ -30,7 +30,7 @@ const css=document.createElement('style');css.textContent=`
 `;document.head.appendChild(css);
 
 async function linhas(emp){const ck=emp+':';const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};
-  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''))}
+  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,base_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''))}
 // extratos: conciliação (saldo inicial/final, entradas e saídas por conta) e linhas da auditoria, por mês, do painel do Caixa e auditoria
 async function extratos(emp){if(P.cache['x:'+emp])return P.cache['x:'+emp];
   const {data}=await sb.from('dados_paineis').select('periodo,parte,conteudo').eq('empresa_id',emp).in('parte',['perguntas','resumo','auditoria']).order('periodo',{ascending:false});
@@ -89,7 +89,8 @@ async function vFluxoSaldos(){
   const temEx=Object.keys(X.conc).length>0;
   const nota=`<p class="hint" style="margin:8px 0 0">Sistema: realizado pela data de pagamento e recebimento, das bases da empresa. ${pelaBase?`Saldos pela base do fluxo${fonteB?': partem do '+esc(fonteB)+' e andam com o realizado da base':' (falta o saldo de partida: informe o saldo dos bancos de uma data)'}. O extrato alimenta a Auditoria por conta.`:`Saldos pelos extratos bancários${temEx?' (meses com extrato: '+Object.keys(X.conc).sort().map(p=>MS[+p.slice(5)-1]+'/'+p.slice(2,4)).join(', ')+')':''}; onde ainda não há extrato, fica em branco.`} Valores em R$ mil.</p>`;
   const aviso=branco?`<p class="hint" style="margin:0 0 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">${esc(P.bco)}: o sistema não traz a conta bancária, então o lado do sistema fica em branco; o lado do extrato mostra só esta conta.</p>`:'';
-  return `<div class="v3 fxs">${topo}${aviso}${P.tab==='saldos'?(pelaBase?telaSaldosBase(doAno,meses,ini,fim,branco,doSaldo):telaSaldos(doAno,meses,ini,fim,X,cM,bSel,bcos,branco,cdOk)):telaFluxo(doAno,meses,ini,fim,branco,pelaBase?'base':'extrato')}${nota}</div>`}
+  let orig='';if(window.Origem){try{const {data:bs}=await sb.from('dados_bases').select('id,nome,atualizado_em').eq('empresa_id',emp);orig=Origem.notas({ctx:'fluxo',bs:bs||[],ano:+P.ano,rows:ls.map(l=>({b:l.base_id,g:l.grupo_dre||'_',k:String(l.data_caixa||l.competencia).slice(0,7),v:+l.valor,tipo:l.tipo,nome:l.conta_nome}))})}catch(e){console.warn(e)}}
+  return `<div class="v3 fxs">${topo}${aviso}${P.tab==='saldos'?(pelaBase?telaSaldosBase(doAno,meses,ini,fim,branco,doSaldo):telaSaldos(doAno,meses,ini,fim,X,cM,bSel,bcos,branco,cdOk)):telaFluxo(doAno,meses,ini,fim,branco,pelaBase?'base':'extrato')}${nota}${orig}</div>`}
 
 function telaFluxo(rs,meses,ini,fim,branco,fonte){if(branco)rs=[];const ft=fonte==='base'?'base':'extrato';
   const vm=f=>meses.map(m=>f(m)),som=a=>a.reduce((x,y)=>x+(y||0),0);
