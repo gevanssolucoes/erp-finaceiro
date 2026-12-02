@@ -195,11 +195,7 @@ async function subirMes(f,X,ctx){const {toast,render,MES,sb}=ctx;
     // referência = o painel mais recente que não seja o próprio mês (para classificar igual)
     const per=periodo(T);const ref=[...pers].reverse().find(p=>p!==per)||[...pers].reverse()[0];
     let ant=null;if(ref){const {data}=await sb.from('dados_paineis').select('parte,conteudo').eq('empresa_id',X.emp).eq('periodo',ref).in('parte',['resumo','movimentos']);ant={};for(const r of data||[])ant[r.parte]=r.conteudo}
-    // chaves do FLUXO da empresa (arquivo cifrado no site; a chave fica só no banco, visível para quem é da empresa)
-    let chaves=null;try{const {data:kc}=await sb.from('dados_paineis').select('conteudo').eq('empresa_id',X.emp).eq('periodo','_chaves').eq('parte','chave').maybeSingle();
-      if(kc?.conteudo?.k){const buf=new Uint8Array(await (await fetch(kc.conteudo.arquivo,{cache:'no-store'})).arrayBuffer());const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(kc.conteudo.k),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt']);
-        const gz=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12));chaves=JSON.parse(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text())}}catch(e){console.warn('chaves do fluxo',e)}
-    const P=montar(T,ant,{arquivo:f.name,chaves});const t=P.totais,f0=v=>Math.round(v).toLocaleString('pt-BR');
+    const P=montar(T,ant,{arquivo:f.name});const t=P.totais,f0=v=>Math.round(v).toLocaleString('pt-BR');
     const existe=pers.includes(P.periodo);
     if(!confirm(`Subir o caixa de ${MES(P.periodo)}?\n\n${f0(t.lancamentos)} lançamentos e ${f0(t.extrato)} linhas de extrato.\nRecebimentos R$ ${f0(t.rec)} · Pagamentos R$ ${f0(-t.pag)}.\nFora do extrato: ${f0(t.falta)} lançamentos (R$ ${f0(t.falta_v)}). Só no extrato: ${f0(t.sobra)} (R$ ${f0(t.sobra_v)}).\nClassificação igual a ${ref?MES(ref):'—'}; ${f0(t.precl)} pré-classificados e ${f0(t.semcl)} sem classificação (aparecem nas divergências).${existe?`\n\n${MES(P.periodo)} já existe e será trocado (não duplica).`:''}`))return;
     const rows=[['resumo','Resumo, conferência e fluxo'],['movimentos','Movimentos com as colunas do fluxo'],['auditoria','Auditoria do extrato por conta']].map(([pt,ti])=>({empresa_id:X.emp,periodo:P.periodo,parte:pt,titulo:ti,fonte:P.fonte,conteudo:P[pt],atualizado_em:new Date().toISOString()}));
