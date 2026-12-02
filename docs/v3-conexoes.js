@@ -81,19 +81,40 @@ async function vConexoes(){
   let bs,ac;try{[bs,ac]=await Promise.all([bases(emp),acessos(emp)])}catch(e){if(faltaMigracao(e))return vazio('Conexões de dados ainda não ativadas','<p style="margin:0">Falta aplicar no banco a atualização 0030 (Gevans Dados). Depois disso esta tela funciona.</p>');throw e}
   C.cache.bases=bs;const pode=podeEditar(emp);
   const selE=emps.length>1?`<label class="hint">Empresa<br><select id="cxEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label>`:'';
-  const lista=bs.length?`<div class="cx-wrap"><table class="cx-tab"><thead><tr><th>Base</th><th>Origem</th><th>Linhas</th><th>Atualizada</th><th></th></tr></thead><tbody>${bs.map(b=>`<tr><td><b>${esc(b.nome)}</b>${b.detalhe?`<br><span class="hint">${esc(b.detalhe)}</span>`:''}</td><td>${ORIG[b.origem]||b.origem}</td><td>${num.format(b.linhas)}</td><td>${dataBR(b.atualizado_em)}</td><td><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><button class="linkbtn" data-cxver="${b.id}">Ver no BI</button><button class="linkbtn" data-cxxls="${b.id}">Excel</button>${pode?`<button class="linkbtn" data-cxdel="${b.id}" style="color:var(--bad)">Excluir</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>`:'<p class="hint" style="margin:6px 0">Nenhuma base guardada. Traga uma planilha, PDF, API ou banco SQL ao lado.</p>';
+  const lista=bs.length?`<div class="cx-wrap"><table class="cx-tab"><thead><tr><th>Base</th><th>Origem</th><th>Linhas</th><th>Atualizada</th><th></th></tr></thead><tbody>${bs.map(b=>`<tr><td><b>${esc(b.nome)}</b>${b.detalhe?`<br><span class="hint">${esc(b.detalhe)}</span>`:''}</td><td>${ORIG[b.origem]||b.origem}</td><td>${num.format(b.linhas)}</td><td>${dataBR(b.atualizado_em)}</td><td><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><button class="linkbtn" data-cxver="${b.id}">Ver no BI</button><button class="linkbtn" data-cxxls="${b.id}">Excel</button>${pode&&b.config?.sql?`<button class="linkbtn" data-cxatu="${b.id}">Atualizar</button>`:''}${pode?`<button class="linkbtn" data-cxdel="${b.id}" style="color:var(--bad)">Excluir</button>`:''}</span></td></tr>`).join('')}</tbody></table></div>`:'<p class="hint" style="margin:6px 0">Nenhuma base guardada. Traga uma planilha, PDF, API ou banco SQL ao lado.</p>';
   return `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end"><p class="hint" style="margin:0;max-width:720px">Traga dados de onde o cliente já tem (como no Power BI) e entregue para onde ele precisa. Tudo separado por empresa.</p>${selE}</div>
    <div class="cx-grid" style="margin-top:12px">
     <section class="panel"><h2 style="font-size:15px;margin:0">Obter dados</h2>${pode?`<div class="cx-fontes" role="group" aria-label="Fonte">${[['arquivo','Arquivo'],['web','Link de API'],['sql','Banco SQL']].map(([k_,n])=>`<button type="button" aria-pressed="${C.fonte===k_}" data-cxfonte="${k_}">${n}</button>`).join('')}</div>${blocoFonte()}`:'<p class="hint">Seu acesso é só de consulta nesta empresa.</p>'}</section>
     <section class="panel"><h2 style="font-size:15px;margin:0 0 6px">Bases guardadas</h2>${lista}</section>
    </div>
+   ${C.atu?blocoAtualizar():''}
    ${C.n?blocoMapa():''}
    ${C.ver?await blocoVer(emp):''}
    <h2 style="font-size:16px;margin:22px 0 0">Entregar dados</h2>
    ${blocoAcessos(emp,ac)}`}
 
+// ---------- atualizar uma base SQL guardada: só quando a pessoa clica; a senha é digitada na hora e não fica guardada
+function blocoAtualizar(){const b=C.cache.bases?.find(x=>x.id===C.atu);if(!b||!b.config)return '';const c=b.config;
+  return `<div class="panel" id="cxAtu" style="margin-top:14px"><h2 style="font-size:15px;margin:0 0 4px">Atualizar “${esc(b.nome)}”</h2>
+   <p class="hint" style="margin:0 0 8px">Busca de novo no banco ${esc(c.banco||'')} (${esc(c.host||'')}) com a mesma consulta e troca as linhas desta base. Última atualização: ${dataBR(b.atualizado_em)}.</p>
+   <div class="cx-form"><label>Usuário<input value="${esc(c.usuario||'')}" disabled></label><label>Senha do banco<input id="cxAtuSenha" type="password" autocomplete="new-password"></label></div>
+   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-cx="atualizar-base">Atualizar agora</button><button class="btn ghost" data-cx="fechar-atu">Cancelar</button></div>
+   <p class="hint" style="margin:6px 0 0">A senha não fica guardada: ela vai só nesta busca.</p></div>`}
+async function atualizarBase(bt){const b=C.cache.bases.find(x=>x.id===C.atu);const c=b.config;const senha=document.getElementById('cxAtuSenha').value;if(!senha)throw new Error('Digite a senha do banco.');
+  bt.textContent='Consultando o banco…';const r=await conector({tipo:c.tipo,host:c.host,porta:c.porta,banco:c.banco,usuario:c.usuario,senha,sql:c.sql});
+  const t=F.tabelaDeObjetos(r.linhas,'Consulta');if(!t.linhas.length)throw new Error('A consulta não trouxe linhas. Nada foi trocado.');
+  const mapa=c.mapa&&Object.keys(c.mapa).length?c.mapa:F.detectar(t.cab);const n=F.normalizar(t,mapa);if(!n.rows.length)throw new Error('As colunas mudaram e nenhuma linha foi reconhecida. Nada foi trocado.');
+  // grava a base nova inteira antes de apagar a antiga: se algo falhar no meio, a antiga continua valendo
+  const {data:nb,error}=await sb.from('dados_bases').insert({empresa_id:b.empresa_id,nome:b.nome+' (atualizando)',origem:'sql',detalhe:b.detalhe,linhas:n.rows.length,config:{...c,mapa}}).select().single();if(error)throw error;
+  const ls=F.paraGravar(n.rows,nb.id,b.empresa_id);
+  for(let i=0;i<ls.length;i+=1000){bt.textContent=`Guardando ${Math.min(i+1000,ls.length)} de ${ls.length}…`;const {error:e2}=await sb.from('dados_linhas').insert(ls.slice(i,i+1000));if(e2){await sb.from('dados_bases').delete().eq('id',nb.id);throw e2}}
+  const {error:e3}=await sb.from('dados_bases').delete().eq('id',b.id);if(e3){await sb.from('dados_bases').delete().eq('id',nb.id);throw e3}
+  await sb.from('dados_bases').update({nome:b.nome}).eq('id',nb.id);
+  C.atu=null;I.cache={};if(C.ver===b.id)C.ver=nb.id;C.cache.verId=null;
+  toast(`Base “${b.nome}” atualizada: ${num.format(n.rows.length)} linhas (antes ${num.format(b.linhas)}).`);await render(true)}
+
 // ---------- ações
-function carregar(tabelas,origem,detalhe){C.tabelas=tabelas.filter(t=>t.linhas.length&&!/premiss/.test(F.norm(t.nome)));if(!C.tabelas.length){toast('Não achei linhas para importar.');return}
+function carregar(tabelas,origem,detalhe){if(origem!=='sql')C.sqlCfg=null;C.tabelas=tabelas.filter(t=>t.linhas.length&&!/premiss/.test(F.norm(t.nome)));if(!C.tabelas.length){toast('Não achei linhas para importar.');return}
   C.t=C.tabelas.reduce((b,t,i)=>Object.keys(F.detectar(t.cab)).length>Object.keys(F.detectar(C.tabelas[b].cab)).length?i:b,0);
   C.mapa=F.detectar(C.tabelas[C.t].cab);C.origem=origem;C.detalhe=detalhe;C.nomeBase='';C.n=F.normalizar(C.tabelas[C.t],C.mapa);render(true)}
 async function conector(body){const {data,error}=await sb.functions.invoke('dados-conector',{body:{empresa_id:C.emp,...body}});
@@ -110,6 +131,7 @@ document.addEventListener('click',async ev=>{
     const ls=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));
     const ws=XLSX.utils.json_to_sheet(ls.map(l=>({Tipo:l.tipo==='orcado'?'Orçado':'Realizado','Competência':l.competencia,'Data pagamento':l.data_caixa||'','Código':l.conta_codigo||'',Conta:l.conta_nome,'Grupo DRE':F.GRUPOS[l.grupo_dre]||l.grupo_dre||'',Valor:+l.valor,Empresa:l.unidade||''})));
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Lançamentos');XLSX.writeFile(wb,'base-'+F.norm(b.nome).replace(/[^a-z0-9]+/g,'-')+'.xlsx');return}
+  const at=ev.target.closest('[data-cxatu]');if(at){C.atu=at.dataset.cxatu;await render(true);document.getElementById('cxAtu')?.scrollIntoView({behavior:'smooth'});document.getElementById('cxAtuSenha')?.focus();return}
   const dl=ev.target.closest('[data-cxdel]');if(dl){if(dl.dataset.ok!=='1'){dl.dataset.ok='1';dl.textContent='Confirmar exclusão';setTimeout(()=>{dl.dataset.ok='';dl.textContent='Excluir'},4000);return}
     const {error}=await sb.from('dados_bases').delete().eq('id',dl.dataset.cxdel);if(error){toast(traduz(error));return}I.cache={};if(C.ver===dl.dataset.cxdel)C.ver=null;toast('Base excluída.');render(true);return}
   const rv=ev.target.closest('[data-cxrev]');if(rv){if(rv.dataset.ok!=='1'){rv.dataset.ok='1';rv.textContent='Confirmar';setTimeout(()=>{rv.dataset.ok='';rv.textContent='Revogar'},4000);return}
@@ -120,14 +142,16 @@ document.addEventListener('click',async ev=>{
     let host;try{host=new URL(url).hostname}catch(e){host='API'}carregar([F.tabelaDeTexto(r.conteudo,host)],'web',url.split('?')[0])});
   if(a==='buscar-sql')return ocupado(b,'Consultando…',async()=>{const g=id=>document.getElementById(id).value.trim();
     const r=await conector({tipo:g('cxTipo'),host:g('cxHost'),porta:g('cxPorta'),banco:g('cxBanco'),usuario:g('cxUser'),senha:document.getElementById('cxSenha').value,sql:document.getElementById('cxSql').value});
-    if(r.cortado)toast('Vieram as primeiras 100 mil linhas.');carregar([F.tabelaDeObjetos(r.linhas,'Consulta')],'sql',g('cxTipo')+' · '+g('cxHost')+(g('cxBanco')?' / '+g('cxBanco'):''))});
+    if(r.cortado)toast('Vieram as primeiras 100 mil linhas.');C.sqlCfg={tipo:g('cxTipo'),host:g('cxHost'),porta:g('cxPorta'),banco:g('cxBanco'),usuario:g('cxUser'),sql:document.getElementById('cxSql').value};carregar([F.tabelaDeObjetos(r.linhas,'Consulta')],'sql',g('cxTipo')+' · '+g('cxHost')+(g('cxBanco')?' / '+g('cxBanco'):''))});
   if(a==='fechar-segredo'){fecharDrawer();return}
+  if(a==='fechar-atu'){C.atu=null;render(true);return}
+  if(a==='atualizar-base')return ocupado(b,'Atualizando…',()=>atualizarBase(b));
   if(a==='descartar'){C.n=null;C.tabelas=[];render(true);return}
   if(a==='fechar-ver'){C.ver=null;render(true);return}
   if(a==='salvar')return ocupado(b,'Guardando…',async()=>{const nome=document.getElementById('cxNome').value.trim();if(!nome)throw new Error('Dê um nome para a base.');
     const rows=C.n.rows;const velha=C.cache.bases.find(x=>x.nome.toLowerCase()===nome.toLowerCase());
     if(velha){const {error}=await sb.from('dados_bases').delete().eq('id',velha.id);if(error)throw error}
-    const {data:nb,error}=await sb.from('dados_bases').insert({empresa_id:C.emp,nome,origem:C.origem,detalhe:C.detalhe.slice(0,300),linhas:rows.length}).select().single();if(error)throw error;
+    const {data:nb,error}=await sb.from('dados_bases').insert({empresa_id:C.emp,nome,origem:C.origem,detalhe:C.detalhe.slice(0,300),linhas:rows.length,...(C.origem==='sql'&&C.sqlCfg?{config:{...C.sqlCfg,mapa:C.mapa}}:{})}).select().single();if(error)throw error;
     const ls=F.paraGravar(rows,nb.id,C.emp);for(let i=0;i<ls.length;i+=1000){b.textContent=`Guardando ${Math.min(i+1000,ls.length)} de ${ls.length}…`;const {error:e2}=await sb.from('dados_linhas').insert(ls.slice(i,i+1000));if(e2){await sb.from('dados_bases').delete().eq('id',nb.id);throw e2}}
     C.n=null;C.tabelas=[];C.ver=nb.id;C.cache.verId=null;I.cache={};toast(`Base “${nome}” guardada com ${num.format(rows.length)} linhas.`);await render(true);document.getElementById('cxVer')?.scrollIntoView({behavior:'smooth'})});
   if(a==='nova-chave')return ocupado(b,'Criando…',async()=>{const nome=prompt_('cxNomeApi','Power BI');const {data,error}=await sb.rpc('criar_chave_api',{p_empresa:C.emp,p_nome:nome});if(error)throw error;const k_=data[0].chave;
