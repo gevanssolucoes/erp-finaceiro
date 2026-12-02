@@ -260,7 +260,7 @@ async function vFluxoBI(Dpre){
   const selVer=vers.length===1&&vers[0].orcs.length>1?`<div><div class="v3-lbl">Orçamento</div><select class="v3-sel" id="v3Ver" data-emp="${vers[0].e.id}" aria-label="Versão do orçamento">${vers[0].orcs.map(o=>`<option value="${o.id}" ${o.id===vers[0].orc.id?'selected':''}>${esc(o.nome)}${o.congelada?' · travado':' · rascunho'}</option>`).join('')}</select></div>`:'';
   const titulo={orcado:'Orçado'+(D.nomes.length?' · '+D.nomes.join(', '):''),forecast:'Forecast: realizado'+(D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):'')+' + projeção'+(D.temFc?' do forecast':D.temOrc?' do orçamento':''),realizado:'Realizado'+(D.corte&&D.corte<12?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''),comparativo:'Realizado × Orçado, com desvio %'}[v];
   const seg=(nome,campo,ops)=>`<div><div class="v3-lbl">${nome}</div><div class="v3-seg" role="group" aria-label="${nome}">${ops.map(([k_,n])=>`<button type="button" aria-pressed="${S.v3[campo]===k_}" data-v3set="${campo}" data-val="${k_}">${n}</button>`).join('')}</div></div>`;
-  return `<div class="v3">
+  return `<div class="v3">${Dpre?(S.modoDados?ponteFluxo('#fluxo-saldos','Ver o fluxo diário e os saldos →'):''):ponteFluxo('#fluxo','Ver o fluxo diário: bancos, pago e em aberto →')}
    <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${v==='comparativo'?'':seg('Análise','ana',[['','Valores'],['av','AV % mensal'],...(D.ant?[['ah','AH % vs '+(D.a-1)]]:[])])}${selVer}</div>${btnsExp('excel-bi')}</div>
    <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}</p>
    ${semOrcAviso(D)}
@@ -358,7 +358,11 @@ document.addEventListener('change',ev=>{if(ev.target.id==='v3Ver'){S.v3.ver[ev.t
 
 // ---------- registro no app: grupo "Gestão" no topo do menu
 if(!ROTAS.some(x=>x[0]==='gestao')){const i=ROTAS.findIndex(x=>x[0]==='g');ROTAS.splice(i>=0?i:0,0,['g','Gestão'],['gestao','Painel geral'],['fluxo-bi','Fluxo de caixa BI'])}
-TITULOS.gestao='Painel geral';TITULOS['fluxo-bi']='Fluxo de caixa BI';
+TITULOS.gestao='Painel geral';TITULOS['fluxo-bi']='Fluxo de caixa – análise';
+// nomes que dizem para que serve cada fluxo: diário (bancos, pago e em aberto) e análise (matriz, orçado, forecast)
+ROTAS.forEach(r=>{if(r[0]==='fluxo')r[1]='Fluxo de caixa diário';if(r[0]==='fluxo-bi')r[1]='Fluxo de caixa – análise'});TITULOS.fluxo='Fluxo de caixa diário';
+const ponteFluxo=(href,txt)=>`<p data-nao-imprime style="margin:0 0 10px;text-align:right"><a href="${href}" class="btn ghost" style="text-decoration:none">${txt}</a></p>`;
+if(VIEWS.fluxo){const vf=VIEWS.fluxo;VIEWS.fluxo=async()=>ponteFluxo('#fluxo-bi','Ver a análise: matriz, orçado e forecast →')+await vf()}
 VIEWS.gestao=vGestao;VIEWS['fluxo-bi']=vFluxoBI;
 ['gestao','fluxo-bi'].forEach(r=>{USA_EMP.add(r);USA_ANO.add(r)});
 window.v3Dados=dados;
