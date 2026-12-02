@@ -1,4 +1,4 @@
-// Administração de usuários em dois níveis:
+// Administração de usuários em dois níveis (primeiro acesso por senha temporária de 48 horas):
 //  * conta master: vê e administra todos os usuários de todas as empresas;
 //  * administrador da empresa (papel "admin"): convida e gerencia só os usuários das empresas que administra,
 //    organizados por departamento. Não enxerga nem altera a equipe master nem o acesso a outras empresas.
@@ -24,6 +24,27 @@ function lerAcessos(b: Corpo): AcessoEmp[] {
   if (Array.isArray(b.acessos)) return b.acessos;
   return (b.empresas ?? []).map((e) => ({ empresa_id: e, papel: b.papel, predios: b.predios ?? [] }));
 }
+
+// Primeiro acesso por senha temporária: o sistema sorteia a senha, quem administra repassa (ex.: WhatsApp)
+// junto com o link do app, e no primeiro login o app obriga a pessoa a criar a própria senha.
+// A senha temporária vale 48 horas; depois disso o app não deixa entrar com ela.
+const VALIDADE_H = 48;
+function gerarSenha() {
+  const grupos = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghjkmnpqrstuvwxyz", "23456789"];
+  const todos = grupos.join("");
+  const r = crypto.getRandomValues(new Uint32Array(12));
+  const c = [...r].map((n, i) => (i < 3 ? grupos[i] : todos)[n % (i < 3 ? grupos[i] : todos).length]);
+  // embaralha para os três primeiros (maiúscula, minúscula, número) não ficarem sempre no começo
+  const m = crypto.getRandomValues(new Uint32Array(12));
+  for (let i = c.length - 1; i > 0; i--) { const j = m[i] % (i + 1); [c[i], c[j]] = [c[j], c[i]]; }
+  return `${c.slice(0, 4).join("")}-${c.slice(4, 8).join("")}-${c.slice(8).join("")}`;
+}
+function acessoTemporario() {
+  const agora = new Date();
+  const ate = new Date(agora.getTime() + VALIDADE_H * 3600_000);
+  return { senha: gerarSenha(), meta: { senha_temp_id: crypto.randomUUID(), senha_temp_em: agora.toISOString(), senha_temp_ate: ate.toISOString() }, expira: ate.toISOString() };
+}
+const linkApp = (redirectTo?: string) => { try { const u = new URL(String(redirectTo)); u.hash = ""; u.search = ""; return u.toString(); } catch { return null; } };
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -112,6 +133,12 @@ Deno.serve(async (req) => {
           admin.auth.admin.listUsers({ perPage: 1000 }),
         ]);
         const auth = new Map(lista.data.users.map((u) => [u.id, u]));
+        // senha temporária vencida (48 h) e não trocada: troca por uma senha sorteada que ninguém conhece
+        for (const u of lista.data.users) {
+          const am = u.app_metadata ?? {};
+          if (am.senha_temp_id && u.user_metadata?.senha_temp_ok !== am.senha_temp_id && am.senha_temp_ate && Date.parse(am.senha_temp_ate) < Date.now() && !am.senha_temp_vencida)
+            await admin.auth.admin.updateUserById(u.id, { password: crypto.randomUUID() + "Aa1", app_metadata: { ...am, senha_temp_vencida: true } });
+        }
         const usuarios = (perfis ?? [])
           .map((p) => {
             const meus = (ue ?? []).filter((x) => x.usuario_id === p.usuario_id && noEscopo.has(x.empresa_id));
@@ -128,6 +155,8 @@ Deno.serve(async (req) => {
               ...p,
               ultimo_acesso: u?.last_sign_in_at ?? null,
               convite_aceito: !!u?.email_confirmed_at || !!u?.last_sign_in_at,
+              senha_temporaria: !!u?.app_metadata?.senha_temp_id && u?.user_metadata?.senha_temp_ok !== u?.app_metadata?.senha_temp_id
+                ? { ate: u?.app_metadata?.senha_temp_ate ?? null } : null,
               acessos,
               outras_empresas: master ? todas - meus.length : 0, // acessos fora do seu escopo (só a quantidade, só para o master)
               // formato antigo, mantido para compatibilidade
@@ -165,21 +194,16 @@ Deno.serve(async (req) => {
         // libera o e-mail no gatilho "somente por convite" antes de criar o usuário
         const { error: eConv } = await admin.from("convites_pendentes").upsert({ email });
         if (eConv) return json({ erro: eConv.message }, 500);
-        let novo = await admin.auth.admin.inviteUserByEmail(email, { data: { nome: body.nome }, redirectTo: body.redirectTo });
-        let link: string | null = null;
+        const t = acessoTemporario();
+        const novo = await admin.auth.admin.createUser({
+          email, password: t.senha, email_confirm: true, user_metadata: { nome: body.nome }, app_metadata: t.meta,
+        });
         if (novo.error && /already|registered|exists/i.test(novo.error.message)) return json({ erro: "Este e-mail já tem cadastro." }, 400);
-        if (novo.error) {
-          // E-mail não saiu (ex.: SMTP padrão do Supabase só envia para a equipe): gera o link para enviar por WhatsApp
-          let g = await admin.auth.admin.generateLink({ type: "invite", email, options: { data: { nome: body.nome }, redirectTo: body.redirectTo } });
-          if (g.error) g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: body.redirectTo } });
-          if (g.error) return json({ erro: g.error.message }, 400);
-          novo = { data: { user: g.data.user }, error: null } as typeof novo;
-          link = g.data.properties?.action_link ?? null;
-        }
+        if (novo.error) return json({ erro: novo.error.message }, 400);
         const uid = novo.data.user!.id;
         if (body.nome) await admin.from("perfis").update({ nome: body.nome }).eq("usuario_id", uid);
         await gravarAcessos(uid, acessos);
-        return json({ ok: true, usuario_id: uid, link, email_enviado: !link });
+        return json({ ok: true, usuario_id: uid, email, senha: t.senha, expira: t.expira, link: linkApp(body.redirectTo) });
       }
       case "atualizar": {
         const id = String(body.usuario_id);
@@ -199,14 +223,17 @@ Deno.serve(async (req) => {
         return json({ ok: true });
       }
       case "link": {
-        // Link de acesso para enviar por mensagem: convite se ainda não entrou, senão redefinição de senha
+        // Novo acesso temporário (ex.: a pessoa não conseguiu entrar): troca a senha por uma temporária de 48 horas
         const email = String(body.email ?? "").trim().toLowerCase();
-        const { data: p } = await admin.from("perfis").select("usuario_id").eq("email", email).maybeSingle();
+        const { data: p } = await admin.from("perfis").select("usuario_id, master").eq("email", email).maybeSingle();
         if (!p || !(await podeMexer(p.usuario_id))) return json({ erro: "Você não administra este usuário." }, 403);
-        let g = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo: body.redirectTo } });
-        if (g.error) g = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo: body.redirectTo } });
-        if (g.error) return json({ erro: g.error.message }, 400);
-        return json({ ok: true, link: g.data.properties?.action_link });
+        const { data: atual } = await admin.auth.admin.getUserById(p.usuario_id);
+        const t = acessoTemporario();
+        const { error } = await admin.auth.admin.updateUserById(p.usuario_id, {
+          password: t.senha, email_confirm: true, app_metadata: { ...(atual?.user?.app_metadata ?? {}), ...t.meta, senha_temp_vencida: false },
+        });
+        if (error) return json({ erro: error.message }, 400);
+        return json({ ok: true, email, senha: t.senha, expira: t.expira, link: linkApp(body.redirectTo) });
       }
       case "reenviar": {
         const email = String(body.email ?? "").trim().toLowerCase();
