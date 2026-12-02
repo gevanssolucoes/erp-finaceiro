@@ -163,7 +163,7 @@ async function vIndicadores(forcado){
   if(!bs.length)return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
   if(I.base&&!bs.some(b=>b.id===I.base))I.base='';
   const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
-  let {rows}=F.deLinhasSalvas(I.cache[ck]);if(forcado==='dre')rows=regrasDRE(rows);const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
+  let {rows}=F.deLinhasSalvas(I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
   const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
@@ -174,14 +174,17 @@ async function vIndicadores(forcado){
 // ---------- regras da DRE (competência dos fatos): receita = faturamento; custo = CMV; empréstimo só os juros;
 // compra de mercadoria e de imobilizado não são despesa (o custo entra pelo CMV, o bem pelo ativo)
 const RX_FORA=/amortiza|principal|empr[eé]stimo|financiamento|compra (de )?ativo|imobilizado|transfer[eê]ncia entre|aplica[cç][aã]o financeira|resgate de aplica/i,RX_COMPRA=/compra de mercadoria/i;
-function regrasDRE(rows){const nome=r=>r.c.nome||'';const temFat=rows.some(r=>/^FAT/i.test(r.c.codigo||'')),temCMV=rows.some(r=>/^CMV/i.test(r.c.codigo||''));
-  I.dreRegra={temFat,temCMV,fora:0};
-  return rows.filter(r=>{const n=nome(r),juros=/juro/i.test(n);
+function regrasDRE(rows){const nome=r=>r.c.nome||'',mes=r=>String(r.comp||'').slice(0,7);
+  // faturamento e CMV podem começar no meio da série (ex.: ERP novo): a troca vale só nos meses em que eles existem
+  const mFat=new Set(),mCMV=new Set();rows.forEach(r=>{const c=r.c.codigo||'';if(/^FAT/i.test(c))mFat.add(r.tipo+mes(r));if(/^CMV/i.test(c))mCMV.add(r.tipo+mes(r))});
+  const temFat=mFat.size>0,temCMV=mCMV.size>0;
+  I.dreRegra={temFat,temCMV,fora:0,desde:[...mFat].map(k=>k.replace(/^\D+/,'')).sort()[0]||''};
+  return rows.filter(r=>{const n=nome(r),juros=/juro/i.test(n),k=r.tipo+mes(r);
     if(RX_FORA.test(n)&&!juros){I.dreRegra.fora+=r.tipo==='realizado'?r.v:0;return false}
-    // compra de mercadoria só sai quando o CMV estiver importado (até lá ela representa o custo, para o lucro não ficar inflado)
-    if(temCMV&&RX_COMPRA.test(n)){I.dreRegra.fora+=r.tipo==='realizado'?r.v:0;return false}
-    // com o faturamento importado, os recebimentos (financeiro) saem da receita
-    if(temFat&&r.c.grupo_dre==='receita_bruta'&&!/^FAT/i.test(r.c.codigo||''))return false;
+    // compra de mercadoria só sai nos meses com CMV (antes disso ela representa o custo, para o lucro não ficar inflado)
+    if(mCMV.has(k)&&RX_COMPRA.test(n)){I.dreRegra.fora+=r.tipo==='realizado'?r.v:0;return false}
+    // nos meses com faturamento, os recebimentos (financeiro) saem da receita
+    if(mFat.has(k)&&r.c.grupo_dre==='receita_bruta'&&!/^FAT/i.test(r.c.codigo||''))return false;
     return true})}
 // ---------- DRE das bases (competência), com subtotais e análise vertical
 const DREV={realizado:'Realizado',forecast:'Realizado + previsão',orcado:'Orçado'};
@@ -206,6 +209,7 @@ function telaDRE(D){const B=window.V3BI,L=B.linhasMatriz(D,I.dreV,'competencia')
    </tbody></table></div></div></div>`}
 function notaDRE(){const R=I.dreRegra||{};const it=[];
   it.push('Fora da DRE: amortização de empréstimo (entra só o juro) e compra de imobilizado'+(R.temCMV?' e compra de mercadoria (o custo vem do CMV)':'')+(R.fora?` (R$ ${Math.round(Math.abs(R.fora)/1000).toLocaleString('pt-BR')} mil no ano)`:'')+'.');
+  if(R.temFat&&R.desde)it.push(`<b>Receita e custo:</b> a partir de ${R.desde.slice(5)}/${R.desde.slice(2,4)} pelo faturamento e pelo CMV do sistema da empresa; antes disso, pelos recebimentos e pelas compras.`);
   if(!R.temFat)it.push('<b>Receita:</b> ainda pelos recebimentos da base. Falta importar o <b>faturamento</b> (notas emitidas) para a receita ser pela competência.');
   if(!R.temCMV)it.push('<b>Custo:</b> por enquanto pelas compras de mercadoria. Falta importar o <b>CMV</b> (custo da mercadoria vendida) das vendas.');
   return `<div class="effect" style="margin:8px 0 0;font-size:12.5px">${it.join(' ')}</div>`}

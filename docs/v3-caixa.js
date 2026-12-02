@@ -98,7 +98,7 @@ async function carregar(emp){
 // com o orçado da mesma base e o saldo de partida informado (perguntas) ou a conciliação de um mês com extrato
 async function daBase(emp,p){const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};const ck=emp+':';
   if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));
-  const ls=I.cache[ck];if(!ls.length)return;
+  const ls=I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''));if(!ls.length)return;
   const plano=new Map((S.contas||[]).filter(c=>c.empresa_id===emp).map(c=>[c.codigo,c]));
   const mesDe=l=>String(l.data_caixa||l.competencia||'').slice(0,7);
   const rot=l=>{const c=plano.get(l.conta_codigo);return {n:c?.nome||l.conta_nome||'Sem conta',g:c?.grupo_dre||l.grupo_dre||''}};

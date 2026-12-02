@@ -30,7 +30,7 @@ const css=document.createElement('style');css.textContent=`
 `;document.head.appendChild(css);
 
 async function linhas(emp){const ck=emp+':';const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};
-  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck]}
+  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''))}
 // extratos: conciliação (saldo inicial/final, entradas e saídas por conta) e linhas da auditoria, por mês, do painel do Caixa e auditoria
 async function extratos(emp){if(P.cache['x:'+emp])return P.cache['x:'+emp];
   const {data}=await sb.from('dados_paineis').select('periodo,parte,conteudo').eq('empresa_id',emp).in('parte',['perguntas','resumo','auditoria']).order('periodo',{ascending:false});
