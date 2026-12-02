@@ -72,7 +72,7 @@ function blocoAcessos(emp,ac){const adm=ehAdmin(emp);const api=ac.filter(a=>a.ti
    <section class="panel"><h2 style="font-size:15px;margin:0">Acesso SQL só de leitura</h2><p class="hint" style="margin:2px 0 8px">Conexão direta ao banco (PostgreSQL) para Power BI, Excel, Metabase ou DBeaver. Vê só as tabelas de BI desta empresa.</p>
     ${tab(sql,'Nenhum acesso SQL criado.')}${adm?'<div class="cx-form" style="margin-top:8px;grid-template-columns:1fr auto;align-items:end"><label>Nome do novo acesso<input id="cxNomeSql" maxlength="80" placeholder="Power BI da diretoria"></label><button class="btn" data-cx="novo-sql">Criar acesso</button></div>':semAdm}</section>
    <section class="panel"><h2 style="font-size:15px;margin:0">Excel e PDF</h2><p class="hint" style="margin:2px 0 8px">Cada tela de BI tem Exportar PDF e Exportar Excel.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-v3go="fluxo-bi">Fluxo de caixa BI</button><button class="btn ghost" data-v3go="gestao">Painel geral</button><button class="btn ghost" data-v3go="dre">DRE</button></div></section>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" data-v3go="fluxo-bi">Fluxo de caixa – análise</button><button class="btn ghost" data-v3go="gestao">Painel geral</button><button class="btn ghost" data-v3go="dre">DRE</button></div></section>
    <section class="panel"><h2 style="font-size:15px;margin:0">O que sai</h2><div class="cx-wrap"><table class="cx-tab"><tbody>${RECURSOS.map(([r,d])=>`<tr><td><code>${r}</code></td><td class="hint">${d}</td></tr>`).join('')}</tbody></table></div><p class="hint" style="margin:6px 0 0">Junta o que é lançado no app e as bases guardadas acima.</p></section></div>`}
 
 async function vConexoes(){
@@ -267,9 +267,9 @@ document.addEventListener('click',ev=>{const g=ev.target.closest('[data-v3go]');
 if(!ROTAS.some(x=>x[0]==='indicadores'))ROTAS.push(['indicadores','Indicadores']);
 TITULOS.indicadores='Indicadores';VIEWS.indicadores=()=>vIndicadores();
 // Fluxo de caixa e DRE nunca faltam: no Gevans Dados viram itens próprios do menu (no Gestor já existem as telas fluxo e dre)
-if(!ROTAS.some(x=>x[0]==='fluxo-dados'))ROTAS.push(['fluxo-dados','Fluxo de caixa']);
+if(!ROTAS.some(x=>x[0]==='fluxo-dados'))ROTAS.push(['fluxo-dados','Fluxo de caixa – análise']);
 if(!ROTAS.some(x=>x[0]==='dre-dados'))ROTAS.push(['dre-dados','DRE']);
-TITULOS['fluxo-dados']='Fluxo de caixa';VIEWS['fluxo-dados']=()=>vIndicadores('fluxo-bi');
+TITULOS['fluxo-dados']='Fluxo de caixa – análise';VIEWS['fluxo-dados']=()=>vIndicadores('fluxo-bi');
 TITULOS['dre-dados']='DRE';VIEWS['dre-dados']=()=>vIndicadores('dre');
 if(!ROTAS.some(x=>x[0]==='conexoes'))ROTAS.push(['conexoes','Conexões de dados']);
 TITULOS.conexoes='Conexões de dados';VIEWS.conexoes=vConexoes;
