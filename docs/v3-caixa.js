@@ -642,9 +642,9 @@ async function vCaixa(){const modo=rota()==='depara'?'depara':'caixa';
     p=await carregar(X.emp)}
   catch(e){if(/dados_paineis/.test(e?.message||''))return vazio('Caixa e auditoria ainda não ativado','<p style="margin:0">Falta aplicar no banco a atualização 0033.</p>');throw e}
   const pers=Object.keys(p).filter(k_=>k_[0]!=='_').sort().reverse();X.p=p;
-  const subir=podeEditar(X.emp)?`<label class="btn ghost" style="cursor:pointer">Subir painel<input id="cxaArq" type="file" accept=".json,application/json" hidden></label>`:'';
+  const subir=podeEditar(X.emp)?`${window.CaixaMes?`<label class="btn" style="cursor:pointer" title="Planilha com as abas Banco, Transferências, Tarifas, Recebimento e Pagamentos">Subir planilha do mês<input id="cxaMes" type="file" accept=".xlsx,.xlsm,.xls" hidden></label>`:''}<label class="btn ghost" style="cursor:pointer">Subir painel<input id="cxaArq" type="file" accept=".json,application/json" hidden></label>`:'';
   const selE=`<label class="hint">${Object.values(p).some(x=>x&&x.grupo)?'Cadastro':'Empresa'}<br><select id="cxaEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===X.emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label>`;
-  if(!pers.length)return `<div class="v3"><div class="v3-bar"><span></span><div class="v3-fl">${selE}</div></div>${vazio('Nenhum painel de caixa nesta empresa','<p style="margin:0">Envie as planilhas do mês (receitas, contas pagas, transferências, tarifas e o extrato) para a Gevans montar o caixa e a auditoria por conta. Com o arquivo do painel em mãos (.json), use Subir painel.</p>',subir)}</div>`;
+  if(!pers.length)return `<div class="v3"><div class="v3-bar"><span></span><div class="v3-fl">${selE}</div></div>${vazio('Nenhum painel de caixa nesta empresa','<p style="margin:0">Use Subir planilha do mês com o Excel do mês (abas Banco, Transferências, Tarifas, Recebimento e Pagamentos): o app monta o caixa, a conferência com o extrato e a auditoria por conta.</p>',subir)}</div>`;
   if(!pers.includes(X.per))X.per=pers[0];const o0=p[X.per];if(!o0.grupo)X.f={reg:[],cid:[],emp:[],obra:[]};const o=X.atual=modo==='depara'?o0:vista(o0);
   const tabs=modo==='depara'?[]:[['visao','Visão geral'],['drill','Fluxo de caixa (drill)'],['auditoria','Auditoria por conta'],['confronto','Confronto planilhas × FLUXO'],['aplic','Aplicações']];
   if(o._base)tabs.splice(1);if(modo==='caixa'&&!tabs.some(t=>t[0]===X.tab))X.tab='visao';const TAB=modo==='depara'?'depara':X.tab;
@@ -710,7 +710,8 @@ async function subirPainel(f){try{const j=JSON.parse(await f.text());
   for(const r of rows){toast('Subindo '+r.titulo.toLowerCase()+'…');const {error}=await sb.from('dados_paineis').upsert([r],{onConflict:'empresa_id,periodo,parte'});if(error)throw error}
   delete X.cache[X.emp];X.per=j.periodo;toast('Painel de '+MES(j.periodo)+' carregado.');render(true)}
  catch(e){console.warn(e);toast(traduz(e))}}
-document.addEventListener('change',ev=>{if(ev.target.id==='cxaArq'&&ev.target.files[0])subirPainel(ev.target.files[0])});
+document.addEventListener('change',ev=>{if(ev.target.id==='cxaArq'&&ev.target.files[0])subirPainel(ev.target.files[0]);
+  if(ev.target.id==='cxaMes'&&ev.target.files[0]&&window.CaixaMes){const f=ev.target.files[0];ev.target.value='';CaixaMes.subirMes(f,X,{toast,render,MES,sb})}});
 document.addEventListener('toggle',ev=>{const d=ev.target;if(d.dataset&&d.dataset.ms){if(d.open){X.msOpen=d.dataset.ms;document.querySelectorAll('details.cxa-msd[open]').forEach(o=>{if(o!==d)o.open=false});setTimeout(()=>d.querySelector('[data-msq]')?.focus(),0)}else if(X.msOpen===d.dataset.ms)X.msOpen=null}},true);
 document.addEventListener('click',ev=>{document.querySelectorAll('details.cxa-msd[open]').forEach(d=>{if(!d.contains(ev.target)){d.open=false;X.msOpen=null}});
   const b=ev.target.closest('[data-msa],[data-mschip],[data-mslimpa]');if(!b||!document.querySelector('.cxa'))return;
