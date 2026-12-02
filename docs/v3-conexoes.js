@@ -163,7 +163,7 @@ async function vIndicadores(forcado){
   if(!bs.length)return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
   if(I.base&&!bs.some(b=>b.id===I.base))I.base='';
   const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
-  const {rows}=F.deLinhasSalvas(I.cache[ck]);const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
+  let {rows}=F.deLinhasSalvas(I.cache[ck]);if(forcado==='dre')rows=regrasDRE(rows);const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
   const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
@@ -171,6 +171,18 @@ async function vIndicadores(forcado){
     ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['','Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${subir}</div></div>`;
   return topo+(aba==='dre'?telaDRE(D):aba==='fluxo-bi'?await window.V3BI.telaFluxo(D):await window.V3BI.telaGestao(D))}
+// ---------- regras da DRE (competência dos fatos): receita = faturamento; custo = CMV; empréstimo só os juros;
+// compra de mercadoria e de imobilizado não são despesa (o custo entra pelo CMV, o bem pelo ativo)
+const RX_FORA=/amortiza|principal|empr[eé]stimo|financiamento|compra (de )?ativo|imobilizado|transfer[eê]ncia entre|aplica[cç][aã]o financeira|resgate de aplica/i,RX_COMPRA=/compra de mercadoria/i;
+function regrasDRE(rows){const nome=r=>r.c.nome||'';const temFat=rows.some(r=>/^FAT/i.test(r.c.codigo||'')),temCMV=rows.some(r=>/^CMV/i.test(r.c.codigo||''));
+  I.dreRegra={temFat,temCMV,fora:0};
+  return rows.filter(r=>{const n=nome(r),juros=/juro/i.test(n);
+    if(RX_FORA.test(n)&&!juros){I.dreRegra.fora+=r.tipo==='realizado'?r.v:0;return false}
+    // compra de mercadoria só sai quando o CMV estiver importado (até lá ela representa o custo, para o lucro não ficar inflado)
+    if(temCMV&&RX_COMPRA.test(n)){I.dreRegra.fora+=r.tipo==='realizado'?r.v:0;return false}
+    // com o faturamento importado, os recebimentos (financeiro) saem da receita
+    if(temFat&&r.c.grupo_dre==='receita_bruta'&&!/^FAT/i.test(r.c.codigo||''))return false;
+    return true})}
 // ---------- DRE das bases (competência), com subtotais e análise vertical
 const DREV={realizado:'Realizado',forecast:'Realizado + previsão',orcado:'Orçado'};
 const DRE_LIN=[['receita_bruta','Receita bruta'],['deducoes','(−) Deduções'],['=','Receita líquida','rl'],['custos','(−) Custos'],['=','Lucro bruto'],['despesas_operacionais','(−) Despesas operacionais'],['=','Resultado operacional'],
@@ -187,10 +199,16 @@ function telaDRE(D){const B=window.V3BI,L=B.linhasMatriz(D,I.dreV,'competencia')
   const tds=v=>MESES.map((_,m)=>`<td>${vazio(m)?'':k(v[m])}</td>`).join('')+`<td><b>${k(soma(v))}</b></td><td>${av(v)}</td>`;
   const seg=`<div class="v3-seg" role="group" aria-label="Visão">${Object.entries(DREV).map(([a,b])=>`<button type="button" aria-pressed="${I.dreV===a}" data-drev="${a}">${b}</button>`).join('')}</div>`;
   return `<div class="v3"><div class="panel"><div class="v3-ph"><div><h2>DRE ${D.a} · ${DREV[I.dreV]}</h2><p class="hint" style="margin:2px 0 0">R$ mil · competência · ${I.dreV==='realizado'&&D.corte<12?'realizado até '+MESES[Math.max(D.corte,1)-1]+'/'+String(D.a).slice(2)+' · ':''}clique no grupo para ver as contas · AV = % da receita líquida</p></div>${seg}</div>
+   ${notaDRE()}
    <div class="v3-mx"><table><thead><tr><th>Conta</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th><th>AV</th></tr></thead><tbody>
    ${rows.map(r_=>r_.t==='s'?`<tr style="font-weight:700"><td style="background:var(--surface-2)">${esc(r_.n)}</td>${tds(r_.v).replace(/<td>/g,'<td style="background:var(--surface-2)">')}</tr>`
      :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}</td>${tds(c.vals)}</tr>`).join(''):'')).join('')}
    </tbody></table></div></div></div>`}
+function notaDRE(){const R=I.dreRegra||{};const it=[];
+  it.push('Fora da DRE: amortização de empréstimo (entra só o juro) e compra de imobilizado'+(R.temCMV?' e compra de mercadoria (o custo vem do CMV)':'')+(R.fora?` (R$ ${Math.round(Math.abs(R.fora)/1000).toLocaleString('pt-BR')} mil no ano)`:'')+'.');
+  if(!R.temFat)it.push('<b>Receita:</b> ainda pelos recebimentos da base. Falta importar o <b>faturamento</b> (notas emitidas) para a receita ser pela competência.');
+  if(!R.temCMV)it.push('<b>Custo:</b> por enquanto pelas compras de mercadoria. Falta importar o <b>CMV</b> (custo da mercadoria vendida) das vendas.');
+  return `<div class="effect" style="margin:8px 0 0;font-size:12.5px">${it.join(' ')}</div>`}
 document.addEventListener('click',ev=>{const v=ev.target.closest('[data-drev]');if(v){I.dreV=v.dataset.drev;render(true);return}
   const g=ev.target.closest('[data-dreg]');if(g){I.dreAb[g.dataset.dreg]=!I.dreAb[g.dataset.dreg];render(true)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-indtab]');if(t){I.tab=t.dataset.indtab;render(true)}});
