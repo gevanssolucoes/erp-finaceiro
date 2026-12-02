@@ -151,6 +151,13 @@ function cards(D){
    ${card(sp<0?'neg':'in','','Saldo projetado',(sp>=0?'+':'')+k(sp),'inclui carteira'+(D.temOrc?' e orçamento':''))}
   </div>`}
 
+// resumo do ano na visão escolhida: entradas, saídas e resultado (realizado, orçado ou realizado + previsão)
+function resumoVisao(D,vis){const tot=M=>{let e=0,s_=0;Object.values(M||{}).forEach(r=>r.forEach(v=>{if(v>0)e+=v;else s_+=v}));return {e,s:s_,r:e+s_}};
+  const it=(t,x,cor)=>`<div><div class="hint" style="font-size:12px">${t}</div><b style="font-size:18px;font-variant-numeric:tabular-nums;color:${cor}">${x}</b></div>`;
+  const bloco=(nome,T)=>`<div><div class="v3-lbl" style="margin-bottom:6px">${nome}</div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${it('Entradas',k(T.e),'var(--v3-in,var(--good))')}${it('Saídas',k(-T.s),'var(--v3-out,var(--bad))')}${it('Resultado',(T.r>=0?'+':'')+k(T.r),T.r<0?'var(--bad)':'var(--ink)')}</div></div>`;
+  const rl=tot(matDe(D,vis==='comparativo'?'realizado-o':vis,'caixa'));
+  const corpo=vis==='comparativo'?bloco('Realizado'+(D.corte?' até '+MESES[D.corte-1]:''),rl)+bloco('Orçado no mesmo período',tot(Object.fromEntries(Object.entries(matDe(D,'orcado','caixa')).map(([c,r])=>[c,r.slice(0,Math.max(D.corte,0))])))):bloco(NOME_V[vis]+' · '+D.a,rl);
+  return `<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">${corpo}</div>`}
 // ---------- gráfico: entradas × saídas por mês, projeção hachurada e saldo acumulado
 function grafico(D,visao,regime){
   const M=matDe(D,visao==='comparativo'?'realizado-o':visao,regime);
@@ -263,7 +270,9 @@ async function vFluxoBI(Dpre){
 async function vGestao(Dpre){
   if(!Dpre&&!S.empresas.length)return semEmpresa();
   const ger=!!Dpre||S.v3.modo!=='operacional';
-  const topo=`<div class="v3-bar" data-nao-imprime><div ${Dpre?'hidden':''}><div class="v3-lbl">Visão</div><div class="v3-seg" role="group" aria-label="Tipo de visão"><button type="button" aria-pressed="${ger}" data-v3set="modo" data-val="gerencial">Gerencial</button><button type="button" aria-pressed="${!ger}" data-v3set="modo" data-val="operacional">Operacional</button></div></div>${btnsExp('excel-tela')}</div>`;
+  // filtro visível do que é realizado e do que não é (orçado, previsão): muda o resumo e o gráfico do painel
+  const vis=S.v3.visao||'forecast',segV=`<div><div class="v3-lbl">Mostrar</div><div class="v3-seg" role="group" aria-label="Realizado ou não">${[['realizado','Só realizado'],['orcado','Só orçado'],['forecast','Realizado + previsão'],['comparativo','Orçado × realizado']].map(([a,b])=>`<button type="button" aria-pressed="${vis===a}" data-v3set="visao" data-val="${a}">${b}</button>`).join('')}</div></div>`;
+  const topo=`<div class="v3-bar" data-nao-imprime>${ger?segV:''}<div ${Dpre?'hidden':''}><div class="v3-lbl">Visão</div><div class="v3-seg" role="group" aria-label="Tipo de visão"><button type="button" aria-pressed="${ger}" data-v3set="modo" data-val="gerencial">Gerencial</button><button type="button" aria-pressed="${!ger}" data-v3set="modo" data-val="operacional">Operacional</button></div></div>${btnsExp('excel-tela')}</div>`;
   if(!ger)return `<div class="v3">${topo}<p class="v3-imp">Visão operacional · ${esc(escopo())}</p>${await operacional()}</div>`;
   const D=Dpre||await dados(S.ano);ultimoD=D;const ate=Math.max(D.corte,0);
   const lsR=[],lsO=[];const dreG=ls=>{const G={};ls.forEach(x=>{const g=INFO[x.c]?.grupo;if(!g||g==='_')return;G[g]=(G[g]||0)+x.v});const v=x=>G[x]||0;const d={rb:v('receita_bruta')};d.rl=d.rb+v('deducoes');d.eb=d.rl+v('custos')+v('despesas_operacionais');d.ll=d.eb+v('resultado_financeiro')+v('outras')+v('nao_operacional')+v('ir_csll');d.ml=d.rl?d.ll/d.rl:NaN;return d};
@@ -275,6 +284,7 @@ async function vGestao(Dpre){
   const piores=desv.slice(0,6);
   return `<div class="v3">${topo}<p class="v3-imp">Visão gerencial · ${esc(escopo())} · ${D.a}</p>
    ${semOrcAviso(D)}
+   ${resumoVisao(D,vis)}
    ${cards(D)}
    <div class="v3-g2">
     <div class="panel"><div class="v3-ph"><div><h2>Orçado × realizado no ano</h2><p class="hint" style="margin:2px 0 0">${per} · competência</p></div><button type="button" class="v3-drill" data-v3go="fluxo-bi" data-visao="comparativo" data-regime="competencia">Abrir comparativo →</button></div>
@@ -287,7 +297,7 @@ async function vGestao(Dpre){
      ${piores.length?piores.map(x=>{const r=(Math.abs(x.r)-Math.abs(x.o))/Math.abs(x.o);return `<div class="v3-li"><span class="n" title="${esc(x.c)}">${esc(INFO[x.c]?.nome||x.c)}</span><span style="white-space:nowrap"><b style="color:${x.d<0?'var(--bad)':'var(--v3-in)'}">${x.d<0?'−':'+'}${k(Math.abs(x.d)).replace('-','')}</b> <span class="chip ${Math.abs(r)>.05?'bad':'warn'}">${r>=0?'+':''}${pct(r)}</span></span></div>`}).join(''):`<p class="muted" style="margin:0">${D.temOrc?'Sem desvios no período.':'Crie o orçamento para ver os desvios.'}</p>`}
      ${Dpre?'':'<div style="margin-top:6px"><a class="v3-drill" href="#orcamento">Abrir orçamento e forecast →</a></div>'}</div>
    </div>
-   <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · forecast no caixa</h2><p class="hint" style="margin:2px 0 0">realizado${D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''}, projeção hachurada · linha roxa = saldo acumulado</p></div><button type="button" class="v3-drill" data-v3go="fluxo-bi" data-visao="forecast" data-regime="caixa">Abrir fluxo de caixa BI →</button></div>${grafico(D,'forecast','caixa')}</div>
+   <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · ${esc(NOME_V[vis])} no caixa</h2><p class="hint" style="margin:2px 0 0">${{realizado:'só o que já aconteceu'+(D.corte?', até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''),orcado:'só o orçado, mês a mês',forecast:'realizado'+(D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):'')+', projeção hachurada',comparativo:'realizado frente ao orçado nos meses fechados'}[vis]} · linha roxa = saldo acumulado</p></div><button type="button" class="v3-drill" data-v3go="fluxo-bi" data-visao="${vis}" data-regime="caixa">Abrir fluxo de caixa BI →</button></div>${grafico(D,vis,'caixa')}</div>
   </div>`}
 
 async function operacional(){
