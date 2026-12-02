@@ -1,67 +1,69 @@
-// ===================== De onde vêm os valores (DRE e Fluxo de caixa)
-// Faixa "De onde vêm estes valores" no topo das telas e, em cada conta, uma etiqueta com a base de origem
-// (clique na etiqueta: base, tipo de conexão, data da última atualização, lançamentos no ano e código da conta).
+// ===================== Notas da tela (DRE e Fluxo de caixa), embaixo da tabela, em linguagem simples:
+//  · De onde vêm os valores: faturamento, custo, despesas... vêm de qual tabela (base) e de quais meses
+//  · Pontos de atenção: custo maior que a receita, base desatualizada, contas sem grupo, regras que mudam o número
+//  · Lançamentos para conferir: meses de uma conta muito fora do normal dela
+//  · Como ler: AV % e AH % (sobre o que é calculado)
 (()=>{
 if(typeof S==='undefined')return;
-const ORIG={excel:'Planilha Excel',csv:'Arquivo CSV',pdf:'PDF',web:'Link de API',sql:'Banco SQL',manual:'Lançado à mão'};
-const O={bs:[],porConta:{},porBase:{},ano:null};
-const dtH=s=>{if(!s)return '';const d=new Date(s);return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};
-const mA=s=>{const MS=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];return s?MS[+s.slice(5,7)-1]+'/'+s.slice(2,4):''};
-// banco SQL: mostra o tipo e o nome do banco, sem o endereço do servidor
-const detalhe=b=>{const d=b.detalhe||'';if(b.origem==='sql'){const p=d.split(' · ');const banco=d.split(' / ')[1];return [p[0],banco].filter(Boolean).join(' · ')}return d};
-const chave=(cod,nome)=>cod?'c:'+cod:'n:'+(nome||'');
-const nomeG=g=>g==='_'||!g?'Sem grupo da DRE':(typeof GRUPOS!=='undefined'&&GRUPOS[g])||g;
+const MS=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const mA=k=>MS[+k.slice(5,7)-1]+'/'+k.slice(2,4);
+const mil=v=>'R$ '+Math.round(Math.abs(v)/1000).toLocaleString('pt-BR')+' mil';
+const CATS=[['Faturamento',['receita_bruta'],'Recebimentos'],['Impostos e deduções sobre vendas',['deducoes'],'Impostos sobre vendas e taxas'],['Custo',['custos'],'Pagamento de custos e compras'],['Despesas',['despesas_operacionais'],'Pagamento de despesas'],
+  ['Resultado financeiro',['resultado_financeiro'],'Juros, tarifas e empréstimos'],['IR e CSLL',['ir_csll'],'IR e CSLL'],['Outros',['outras','nao_operacional','_'],'Outros (investimentos, aportes, sem grupo)']];
+// junta meses seguidos: jan/26 a jun/26, set/26
+function faixas(ks){ks=[...new Set(ks)].sort();const out=[];let i=0;
+  const nx=k=>{const a=+k.slice(0,4),m=+k.slice(5,7);return m===12?(a+1)+'-01':a+'-'+String(m+1).padStart(2,'0')};
+  while(i<ks.length){let j=i;while(j+1<ks.length&&ks[j+1]===nx(ks[j]))j++;out.push(i===j?mA(ks[i]):mA(ks[i])+' a '+mA(ks[j]));i=j+1}return out.join(', ')}
 
-// ls = linhas salvas (com base_id), bs = dados_bases da empresa, ano = ano da tela; filtro = quais linhas a tela usa
-function preparar(ls,bs,ano,filtro){O.bs=bs;O.ano=String(ano);O.porConta={};O.porBase={};
-  const nomeB=Object.fromEntries(bs.map(b=>[b.id,b]));
-  for(const l of ls){if(filtro&&!filtro(l))continue;const b=nomeB[l.base_id];if(!b)continue;
-    const pb=O.porBase[b.id]=O.porBase[b.id]||{n:0,nAno:0,de:'',ate:'',tipos:new Set(),grupos:{}};
-    const c=String(l.competencia||'');pb.n++;pb.tipos.add(l.tipo);if(!pb.de||c<pb.de)pb.de=c;if(c>pb.ate)pb.ate=c;
-    const doAno=String(l.data_caixa||c).startsWith(O.ano)||c.startsWith(O.ano);
-    if(doAno){pb.nAno++;if(l.tipo==='realizado'){const g=l.grupo_dre||'_';pb.grupos[g]=(pb.grupos[g]||0)+Math.abs(+l.valor||0)}}
-    const k=chave(l.conta_codigo,l.conta_nome),pc=O.porConta[k]=O.porConta[k]||{};const x=pc[b.id]=pc[b.id]||{n:0,nAno:0};x.n++;if(doAno)x.nAno++}
-  if(window.V3BI)window.V3BI.origem=true}
-
-const TIPOS={realizado:'realizado',orcado:'orçado',forecast:'forecast'};
-function painel(titulo,regras){const usadas=O.bs.filter(b=>O.porBase[b.id]);if(!usadas.length&&!regras)return '';
-  const lin=usadas.map(b=>{const p=O.porBase[b.id];const gs=Object.entries(p.grupos).sort((a,c)=>c[1]-a[1]).slice(0,4).map(([g])=>nomeG(g));
-    return `<tr><td><b>${esc(b.nome)}</b><br><span class="hint">${esc(ORIG[b.origem]||b.origem||'')}${detalhe(b)?' · '+esc(detalhe(b)):''}</span></td>
-      <td>${gs.length?esc(gs.join(', ')):'<span class="hint">sem realizado no ano</span>'}<br><span class="hint">${[...p.tipos].map(t=>TIPOS[t]||t).join(', ')}</span></td>
-      <td>${mA(p.de)} a ${mA(p.ate)}</td><td style="text-align:right">${p.nAno.toLocaleString('pt-BR')}<br><span class="hint">${p.n.toLocaleString('pt-BR')} no total</span></td><td>${dtH(b.atualizado_em)}</td></tr>`}).join('');
-  return `<details class="origem" data-nao-imprime ${O.aberto?'open':''}><summary><b>De onde vêm estes valores</b> <span class="hint">· ${usadas.length} ${usadas.length===1?'base':'bases'}${usadas.length?' · última atualização '+dtH(usadas.map(b=>b.atualizado_em).sort().pop()):''} · clique na etiqueta de cada conta para ver a origem dela</span></summary>
-    ${usadas.length?`<div class="cx-wrap" style="margin-top:8px"><table class="cx-tab"><thead><tr><th>Base</th><th>O que alimenta</th><th>Período</th><th style="text-align:right">Lançamentos ${O.ano}</th><th>Atualizada em</th></tr></thead><tbody>${lin}</tbody></table></div>`:''}
-    ${regras?`<div style="margin-top:8px;font-size:12.5px"><b>Regras usadas:</b> ${regras}</div>`:''}</details>`}
-
-// etiqueta da conta (id do motor: "código nome"); some quando só há uma base, porque a faixa do topo já diz tudo
-function chip(id){const inf=window.V3BI&&window.V3BI.INFO[id];const pc=inf&&(O.porConta[chave(inf.codigo,inf.nome)]||O.porConta[chave('',inf.nome)]);if(!pc)return '';
-  const ids=Object.keys(pc);const b=O.bs.find(x=>x.id===ids[0]);const txt=ids.length>1?ids.length+' bases':(b?b.nome:'');
-  const curto=ids.length>1?txt:(txt.split(/\s+/)[0]||txt).slice(0,14);
-  return ` <button type="button" class="orig-chip" data-orig="${esc(id)}" title="De onde vem: ${esc(txt)} (clique para ver)">${esc(curto)}</button>`}
-
-function detalheConta(id){const inf=window.V3BI.INFO[id]||{};const pc=O.porConta[chave(inf.codigo,inf.nome)]||O.porConta[chave('',inf.nome)]||{};
-  return `<b>${esc(inf.nome||id)}</b>${inf.codigo?` <span class="hint">código ${esc(inf.codigo)}</span>`:''}<br>Grupo: ${esc(nomeG(inf.grupo))}`
-   +Object.entries(pc).map(([bid,x])=>{const b=O.bs.find(y=>y.id===bid)||{};return `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line)">Base <b>${esc(b.nome||'')}</b><br><span class="hint">${esc(ORIG[b.origem]||b.origem||'')}${detalhe(b)?' · '+esc(detalhe(b)):''}</span><br>${x.nAno.toLocaleString('pt-BR')} lançamentos em ${O.ano} (${x.n.toLocaleString('pt-BR')} no total)<br><span class="hint">atualizada em ${dtH(b.atualizado_em)}</span></div>`}).join('')}
+// rows: {b (id da base), g (grupo da DRE), k (AAAA-MM do mês na tela), v, tipo, nome}
+function notas({ctx,rows,bs,ano,extras=[]}){
+  const A=String(ano),real=rows.filter(r=>r.tipo==='realizado'&&r.k.startsWith(A));
+  const nomeB=id=>{const b=bs.find(x=>x.id===id);return b?b.nome:'base removida'};
+  // 1. de onde vêm
+  const fontes=CATS.map(([n,gs,nf])=>{const por={};real.filter(r=>gs.includes(r.g||'_')).forEach(r=>{(por[r.b]=por[r.b]||[]).push(r.k)});
+    const ids=Object.keys(por);if(!ids.length)return '';
+    const txt=ids.sort((a,b)=>por[a].sort()[0]<por[b].sort()[0]?-1:1).map(id=>`tabela <b>${esc(nomeB(id))}</b>${ids.length>1||ctx==='dre'?' ('+faixas(por[id])+')':''}`).join('; ');
+    return `<li><b>${ctx==='dre'?n:nf}:</b> ${txt}.</li>`}).join('');
+  const umaSo=[...new Set(real.map(r=>r.b))];
+  const fontesH=umaSo.length===1?`<p style="margin:0">Todos os valores deste ano vêm da tabela <b>${esc(nomeB(umaSo[0]))}</b>.</p>`:fontes?`<ul>${fontes}</ul>`:'';
+  // 2. pontos de atenção
+  const at=[...extras];
+  if(ctx==='dre'){const G={};real.forEach(r=>{const o=G[r.k]=G[r.k]||{rl:0,c:0};if(['receita_bruta','deducoes'].includes(r.g))o.rl+=r.v;if(r.g==='custos')o.c+=r.v});
+    const ruins=Object.keys(G).sort().filter(k=>Math.abs(G[k].c)>Math.abs(G[k].rl)&&Math.abs(G[k].c)>=10000&&Math.abs(G[k].rl)>=10000);
+    if(ruins.length)at.push(`O <b>custo ficou maior que a receita líquida</b> em ${ruins.map(k=>`${mA(k)} (custo ${mil(G[k].c)} × receita ${mil(G[k].rl)})`).join(', ')}. Confira o custo dos produtos vendidos nesses meses.`)}
+  const sem=real.filter(r=>!r.g||r.g==='_');if(sem.length)at.push(`<b>${sem.length} lançamentos sem grupo da DRE</b> (${mil(sem.reduce((a,r)=>a+r.v,0))}). Ajuste em Cadastros › Plano de contas para eles irem para a linha certa.`);
+  const usadas=[...new Set(rows.map(r=>r.b))].map(id=>bs.find(b=>b.id===id)).filter(Boolean);
+  const velhas=usadas.filter(b=>b.atualizado_em&&(Date.now()-new Date(b.atualizado_em))/864e5>7);
+  if(velhas.length)at.push(`Tabela${velhas.length>1?'s':''} sem atualizar há mais de 7 dias: ${velhas.map(b=>`<b>${esc(b.nome)}</b> (${new Date(b.atualizado_em).toLocaleDateString('pt-BR')})`).join(', ')}.`);
+  // 3. lançamentos para conferir: mês de uma conta muito acima do normal dela (comparado com os outros meses)
+  const T={};real.forEach(r=>{const c=T[r.nome]=T[r.nome]||{m:{},b:r.b};c.m[r.k]=(c.m[r.k]||0)+r.v});
+  const fora=[];for(const [n,c] of Object.entries(T)){const ks=Object.keys(c.m).filter(k=>Math.abs(c.m[k])>=1);if(ks.length<4)continue;
+    for(const k of ks){const out=ks.filter(x=>x!==k).map(x=>Math.abs(c.m[x])).sort((a,b)=>a-b);const med=out[Math.floor(out.length/2)];const v=Math.abs(c.m[k]);
+      if(v>=20000&&med>0&&v>=2.5*med)fora.push({n,k,v:c.m[k],med,b:c.b,x:v-med})}}
+  fora.sort((a,b)=>b.x-a.x);
+  const lanc=fora.slice(0,6).map(f=>`<li><b>${esc(f.n)}</b> em ${mA(f.k)}: ${mil(f.v)}, quando o normal é perto de ${mil(f.med)} <span class="hint">(tabela ${esc(nomeB(f.b))})</span></li>`).join('');
+  // 4. como ler
+  const ler=ctx==='dre'
+    ?`Valores em R$ mil, no mês em que a venda, o custo ou a despesa aconteceu (competência), não na data do pagamento. <b>AV %</b> = cada linha dividida pela <b>receita líquida</b> do mesmo mês. <b>AH %</b> = comparação com o mesmo mês de ${ano-1}.`
+    :`Valores em R$ mil, na data em que o dinheiro entrou ou saiu (pagamento e recebimento). <b>AV %</b> = cada linha dividida pelo <b>total de entradas</b> do mesmo mês. <b>AH %</b> = comparação com o mesmo mês de ${ano-1}. Faturamento e custo da mercadoria vendida do sistema da empresa entram só na DRE.`;
+  const bloco=(t,h)=>h?`<div class="nt-b"><h3>${t}</h3>${h}</div>`:'';
+  return `<section class="panel notas-tela"><h2 style="margin:0 0 6px">Notas desta tela</h2>
+    ${bloco('De onde vêm os valores',fontesH)}
+    ${bloco('Pontos de atenção',at.length?`<ul>${at.map(x=>`<li>${x}</li>`).join('')}</ul>`:'<p class="hint" style="margin:0">Nada fora do normal neste ano.</p>')}
+    ${bloco('Lançamentos para conferir',lanc?`<ul>${lanc}</ul>`:'')}
+    ${bloco('Como ler',`<p style="margin:0">${ler}</p>`)}</section>`}
 
 const css=document.createElement('style');css.textContent=`
-details.origem{margin:8px 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);font-size:13px}
-details.origem summary{cursor:pointer}
-.orig-chip{all:unset;position:relative;z-index:2;cursor:pointer;font-size:10.5px;line-height:1;padding:3px 6px;margin-left:6px;border-radius:10px;border:1px solid var(--line);color:var(--ink-2);background:var(--surface);white-space:nowrap;vertical-align:middle}
-.orig-chip:hover,.orig-chip:focus-visible{border-color:var(--ink-3);color:var(--ink)}
-.orig-pop{position:fixed;z-index:999;max-width:320px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:12.5px;line-height:1.4}
-@media print{.orig-chip{display:none}}`;document.head.appendChild(css);
-const fechar=()=>document.querySelectorAll('.orig-pop').forEach(p=>p.remove());
-document.addEventListener('click',ev=>{const c=ev.target.closest('[data-orig]');if(!c){if(!ev.target.closest('.orig-pop'))fechar();return}
-  ev.stopPropagation();ev.preventDefault();fechar();const p=document.createElement('div');p.className='orig-pop';p.innerHTML=detalheConta(c.dataset.orig);document.body.appendChild(p);
-  const r=c.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';p.style.top=(r.bottom+h+8<innerHeight?r.bottom+6:Math.max(8,r.top-h-6))+'px'},true);
-document.addEventListener('toggle',ev=>{if(ev.target.matches&&ev.target.matches('details.origem'))O.aberto=ev.target.open},true);
-addEventListener('scroll',fechar,true);addEventListener('hashchange',fechar);
+.notas-tela{margin-top:14px;font-size:13.5px;line-height:1.5}
+.notas-tela .nt-b{padding:8px 0;border-top:1px solid var(--line)}
+.notas-tela h3{margin:0 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-2)}
+.notas-tela ul{margin:0;padding-left:18px}.notas-tela li{margin:2px 0}`;document.head.appendChild(css);
 
 // Fluxo de caixa diário (Gestor): os valores vêm dos lançamentos do próprio app
-const gestor=`<details class="origem" data-nao-imprime><summary><b>De onde vêm estes valores</b> <span class="hint">· lançamentos do app e bancos cadastrados</span></summary>
-  <div style="margin-top:8px;font-size:12.5px"><b>Realizado:</b> contas a pagar e a receber marcadas como pagas, pela data do pagamento ou do recebimento (lançamentos do app, importados ou digitados).
-  <b>Em aberto:</b> parcelas ainda não pagas, pela data de vencimento. <b>Saldos:</b> saldo inicial de cada conta bancária cadastrada (menu Bancos) mais as parcelas pagas nela.
-  O filtro de banco usa a conta bancária informada em cada lançamento.</div></details>`;
+const gestor=`<section class="panel notas-tela"><h2 style="margin:0 0 6px">Notas desta tela</h2>
+  <div class="nt-b"><h3>De onde vêm os valores</h3><ul><li><b>Pago e recebido:</b> contas a pagar e a receber do app já baixadas, na data do pagamento.</li>
+  <li><b>Em aberto:</b> contas ainda não pagas, na data de vencimento.</li><li><b>Saldos:</b> saldo inicial de cada banco cadastrado mais o que foi pago e recebido nele.</li></ul></div>
+  <div class="nt-b"><h3>Como ler</h3><p style="margin:0">Para ver por grupo de contas, com orçado e forecast, use o Fluxo de caixa – análise.</p></div></section>`;
 
-window.Origem={preparar,painel,chip,gestor,limpar:()=>{O.bs=[];O.porConta={};O.porBase={};if(window.V3BI)window.V3BI.origem=false}};
+window.Origem={notas,gestor};
 })();
