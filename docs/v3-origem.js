@@ -45,6 +45,7 @@ function notas({ctx,rows,bs,ano,extras=[]}){
   // 4. como ler
   const ler=ctx==='dre'
     ?`Valores em R$ mil, no mês em que a venda, o custo ou a despesa aconteceu (competência), não na data do pagamento. <b>AV %</b> = cada linha dividida pela <b>receita líquida</b> do mesmo mês. <b>AH %</b> = comparação com o mesmo mês de ${ano-1}.`
+    :ctx==='fluxo'&&S.v3&&S.v3.regime==='competencia'?`Valores em R$ mil, pagos e recebidos, colocados no mês de competência: recebimentos pelo mês da venda e pagamentos pela data da verba (quando a planilha do mês traz essas datas; antes disso, o mês do caixa). <b>AV %</b> = cada linha dividida pelo <b>total de entradas</b> do mesmo mês.`
     :`Valores em R$ mil, na data em que o dinheiro entrou ou saiu (pagamento e recebimento). <b>AV %</b> = cada linha dividida pelo <b>total de entradas</b> do mesmo mês. <b>AH %</b> = comparação com o mesmo mês de ${ano-1}. Faturamento e custo da mercadoria vendida do sistema da empresa entram só na DRE.`;
   const bloco=(t,h)=>h?`<div class="nt-b"><h3>${t}</h3>${h}</div>`:'';
   return `<section class="panel notas-tela"><h2 style="margin:0 0 6px">Notas desta tela</h2>

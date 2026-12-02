@@ -203,7 +203,9 @@ function linhasMatriz(D,visao,regime){
 function matriz(D,visao,regime){
   const comp=visao==='comparativo',L=linhasMatriz(D,visao,regime);
   const meses=comp?Math.max(1,D.corte):12;
-  const cols=MESES.slice(0,meses);
+  // filtro de mês (Fluxo – análise): só a coluna do mês escolhido
+  const idx=D.mesF!=null?[D.mesF]:[...Array(meses).keys()],so1=D.mesF!=null;
+  const cols=idx.map(m=>MESES[m]);
   const vazioReal=m=>visao==='realizado'&&m>D.corte;
   // desvio em tamanho (despesa menor que o orçado = negativo) e cor pelo efeito no resultado
   // AV mensal (% das entradas do mês) e AH (contra o mesmo mês do ano anterior, quando a tela tem o ano anterior)
@@ -213,18 +215,18 @@ function matriz(D,visao,regime){
   const pc=x=>!isFinite(x)?'':Math.abs(x)>9.99?(x>0?'>+999%':'<−999%'):(x*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
   const anaSub=(v,p,base)=>{if(ana==='av')return Math.abs(v)>=500&&base>=500?`<span class="dv" style="color:var(--ink-3)">${pc(v/base)}</span>`:'';if(ana==='ah'&&Math.abs(p||0)>=500){return `<span class="dv" style="color:${v-p>=0?'var(--v3-in)':'var(--bad)'}">${pc((v-p)/Math.abs(p))}</span>`}return ''};
   const dv=(r,o)=>{if(!o)return '';const d=(Math.abs(r)-Math.abs(o))/Math.abs(o);const bom=r-o>=0;return `<span class="dv" style="color:${Math.abs(d)<.03?'var(--ink-3)':bom?'var(--v3-in)':'var(--bad)'}">${d>=0?'+':''}${pct(d)}</span>`};
-  let h=`<thead><tr><th>Grupo › Conta</th>${cols.map(m=>`<th>${m}/${String(D.a).slice(2)}</th>`).join('')}<th>Total</th>${ana==='ah'?`<th>Total ${D.a-1}</th>`:''}</tr></thead><tbody>`;
+  let h=`<thead><tr><th>Grupo › Conta</th>${cols.map(m=>`<th>${m}/${String(D.a).slice(2)}</th>`).join('')}${so1?'':'<th>Total</th>'}${!so1&&ana==='ah'?`<th>Total ${D.a-1}</th>`:''}</tr></thead><tbody>`;
   L.forEach(r=>{
     if(r.tipo==='c'&&S.v3.fechados.has(r.g))return;
     const cls=r.tipo==='g'?'gr'+(S.v3.fechados.has(r.id)?' fech':''):r.tipo==='r'?'res':'';
     const lbl=r.tipo==='c'?`<span class="sub">${esc(r.nome)}</span>`:esc(r.nome);
-    const pv=pAnt[r.tipo+':'+r.id];let t=0,to=0,tp=0,te=0;const tds=cols.map((_,m)=>{const v=r.vals[m];t+=v;
+    const pv=pAnt[r.tipo+':'+r.id];let t=0,to=0,tp=0,te=0;const tds=idx.map(m=>{const v=r.vals[m];t+=v;
       if(comp){const o=r.orc[m];to+=o;return `<td class="${v<0?'neg':''}">${fmtK(v)}${r.tipo==='r'?`<span class="dv" style="color:var(--ink-3)">orç. ${fmtK(o)}</span>`:dv(v,o)}</td>`}
       if(vazioReal(m))return '<td></td>';
       tp+=pv?pv[m]:0;te+=ent[m];
       return `<td class="${projetado(D,visao,m)?'pj ':''}${v<0?'neg':r.tipo==='r'&&v>0?'pos':''}">${fmtK(v)}${anaSub(v,pv&&pv[m],ent[m])}</td>`}).join('');
     const tt=comp?`<td class="${t<0?'neg':''}"><b>${fmtK(t)}</b>${r.tipo==='r'?`<span class="dv" style="color:var(--ink-3)">orç. ${fmtK(to)}</span>`:dv(t,to)}</td>`:`<td class="${t<0?'neg':r.tipo==='r'&&t>0?'pos':''}"><b>${fmtK(t)}</b>${anaSub(t,tp,te)}</td>`+(ana==='ah'?`<td>${pv?fmtK(tp):''}</td>`:'');
-    h+=`<tr class="${cls}" ${r.tipo==='g'?`data-v3g="${r.id}" title="Abrir ou fechar as contas"`:''}><td>${lbl}</td>${tds}${tt}</tr>`});
+    h+=`<tr class="${cls}" ${r.tipo==='g'?`data-v3g="${r.id}" title="Abrir ou fechar as contas"`:''}><td>${lbl}</td>${tds}${so1?'':tt}</tr>`});
   return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
 
 // ---------- Excel com números de verdade (uma aba por visão escolhida, mais a capa)
