@@ -37,7 +37,7 @@ async function painel(emp){if(PAIN[emp]!==undefined)return PAIN[emp];
   const {data}=await sb.from('dados_paineis').select('periodo,conteudo').eq('empresa_id',emp).eq('parte','perguntas').order('periodo',{ascending:false}).limit(1);
   const c=data?.[0]?.conteudo;PAIN[emp]=c&&Array.isArray(c.linhas)&&c.linhas.some(l=>l[0]&&l[2])?c:null;return PAIN[emp]}
 
-async function vDono(){const emps=S.empresas;if(!emps.length)return semEmpresa();
+async function vDono(aba){const emps=S.empresas;if(!emps.length)return semEmpresa();
   if(!emps.some(e=>e.id===D.emp))D.emp=(selEmp()[0]||emps[0]).id;const emp=D.emp;
   const [ls,pn]=await Promise.all([linhas(emp),painel(emp)]);
   if(!ls.length&&!pn)return `<div class="panel"><p>Esta empresa ainda não tem base. Traga os dados em <a href="#conexoes">Conexões de dados</a>.</p></div>`;
@@ -139,7 +139,7 @@ async function vDono(){const emps=S.empresas;if(!emps.length)return semEmpresa()
   const selV=`<label class="hint">Ver<br><select id="dnVer" class="v3-sel"><option value="">Grupo inteiro</option>${regs.length?`<optgroup label="Regional">${regs.map(r=>`<option value="r:${esc(r)}" ${D.ver==='r:'+r?'selected':''}>${esc(r)}</option>`).join('')}</optgroup>`:''}${ems.length?`<optgroup label="Empresa">${ems.map(e=>`<option value="e:${esc(e)}" ${D.ver==='e:'+e?'selected':''}>${esc(nomeEmp_(e))}</option>`).join('')}</optgroup>`:''}</select></label>`;
   const selP=`<label class="hint">Período<br><select id="dnPer" class="v3-sel">${Object.entries(PER).map(([k,[n]])=>`<option value="${k}" ${D.per===k?'selected':''}>${n}</option>`).join('')}</select></label>`;
   return `<div class="dn"><div class="dn-top"><p class="hint" style="margin:0;max-width:640px">As cinco perguntas que o dono faz, respondidas com os números da base: <b>${esc(nomeVer)}</b>, ${perTxt}. Nas perguntas 3, 4 e 5, mude os valores para simular.</p><div style="display:flex;gap:10px;flex-wrap:wrap">${selE}${selV}${selP}</div></div>
-   <div class="dn-g">${q1}${q2}${q3}${q4}${q5}</div></div>`}
+   <div class="dn-g" style="grid-template-columns:minmax(0,920px)">${[q1,q2,q3,q4,q5][(+aba||1)-1]}</div></div>`}
 function card(n,t,resp,corpo){return `<section class="panel dn-q"><div class="dn-h"><span>${String(n).padStart(2,'0')}</span><h3>${t}</h3></div><div class="dn-a">${resp}</div>${corpo}</section>`}
 function kpis(xs){return `<div class="dn-k">${xs.map(([t,v])=>`<div><small>${t}</small><b>${v}</b></div>`).join('')}</div>`}
 function sim(xs){return `<div class="dn-sim" data-nao-imprime>${xs.map(([k,t,v,st])=>`<label>${t}<input type="number" data-dn="${k}" value="${v}" step="${st}" min="0"></label>`).join('')}</div>`}
@@ -147,7 +147,11 @@ document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='dnEmp'){D.emp=t.value;D.ver='';render(true)}else if(t.id==='dnVer'){D.ver=t.value;render(true)}else if(t.id==='dnPer'){D.per=t.value;render(true)}
   else if(t.dataset&&t.dataset.dn){D[t.dataset.dn]=+t.value||0;const id=t.dataset.dn;render(true).then?.(()=>document.querySelector(`[data-dn="${id}"]`)?.focus())}});
 
-if(!ROTAS.some(x=>x[0]==='dono'))ROTAS.push(['dono','5 perguntas do dono']);
-IC.dono='<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>';
-TITULOS.dono='5 perguntas do dono';VIEWS.dono=vDono;
+// as 5 perguntas entram como abas da Visão executiva (uma tela só)
+const ABAS=[['geral','Visão geral'],['1','1 · Lucro'],['2','2 · Falta de caixa'],['3','3 · Desconto'],['4','4 · Contratar'],['5','5 · Empréstimo']];
+const vExec=VIEWS.perguntas;
+VIEWS.perguntas=async()=>{if(!ABAS.some(a=>a[0]===D.aba))D.aba='geral';
+  const bar=`<div class="cx-fontes" role="tablist" aria-label="Visão executiva" style="margin:0 0 12px">${ABAS.map(([k,n])=>`<button type="button" role="tab" aria-pressed="${D.aba===k}" data-dnaba="${k}">${n}</button>`).join('')}</div>`;
+  return bar+(D.aba==='geral'?await vExec():await vDono(D.aba))};
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-dnaba]');if(b){D.aba=b.dataset.dnaba;render(true)}});
 })();
