@@ -184,19 +184,28 @@ async function vIndicadores(forcado){
   let bs;try{bs=await bases(emp)}catch(e){if(faltaMigracao(e))return vazio('Indicadores ainda não ativados','<p style="margin:0">Falta aplicar no banco a atualização 0030 (Gevans Dados).</p>');throw e}
   const subir=podeEditar(emp)?'<button class="btn" data-v3go="conexoes">Subir dados</button>':'';
   const selEmpI=emps.length>1?`<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><label class="hint">Empresa<br><select id="indEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label></div>`:'';
-  if(!bs.length)return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
+  // grupo: o fluxo (não a DRE) lê o FLUXO de todas as empresas do grupo, do painel do Caixa e auditoria
+  const G=forcado!=='dre'&&window.GrupoDados?await GrupoDados.linhas(emp).catch(e=>{console.warn(e);return null}):null;
+  if(!bs.length&&!(G&&G.length))return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
   if(I.base&&!bs.some(b=>b.id===I.base))I.base='';
-  const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
-  let {rows}=F.deLinhasSalvas(I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
-  if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
+  const usaG=!!(G&&G.length&&!I.base);
+  const ck=emp+':'+I.base;if(!usaG&&!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,base_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
+  const regs=usaG?[...new Set(G.map(l=>l.regional).filter(Boolean))].sort():[];if(!regs.includes(I.reg))I.reg='';
+  let {rows}=F.deLinhasSalvas(usaG?G.filter(l=>!I.reg||l.regional===I.reg):I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
+  if(!I.ano||!anos.includes(String(I.ano)))I.ano=usaG&&G.ano&&anos.includes(String(G.ano))?G.ano:F.anoPadrao(rows,HOJE);
   // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
+  // filtro de mês (só no fluxo): Caixa = o que entrou e saiu no mês; Competência = o que foi pago ou recebido com competência no mês (mês da venda / data da verba)
+  const mesF=forcado!=='dre'&&I.mes!==''&&I.mes!=null?+I.mes:null;
+  if(mesF!=null){const km=I.ano+'-'+String(mesF+1).padStart(2,'0'),cx_=(S.v3.regime||'caixa')==='caixa';rows=rows.filter(r=>String((cx_?r.pag||r.comp:r.comp)||'').startsWith(km))}
   const B_=window.V3BI,temAnt=anos.includes(String(I.ano-1));let ant=null;
   if(temAnt){const Dp=F.montarD(rows,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
-  const D=F.montarD(rows,I.ano,{});D.ant=ant;window.V3BI.usar(D);const aba=forcado||I.tab;
+  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.mesF=mesF;
+  // notas da tela (de onde vêm os valores, pontos de atenção): mesmas linhas que a tela usa, já com as regras
+  const cx=forcado!=='dre'&&(S.v3.regime||'caixa')==='caixa';I.notas={bs:usaG?[...bs,G.fonte]:bs,rows:rows.map(r=>({b:r.b,g:r.c.grupo_dre,k:String((cx?r.pag||r.comp:r.comp)||'').slice(0,7),v:r.v,tipo:r.tipo,nome:r.c.nome}))};window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   const topo=`<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['','Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${subir}</div></div>`;
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['',G&&G.length?'Fluxo do grupo (todas as empresas)':'Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${regs.length>1?sel('indReg',[['','Todas ('+regs.length+')'],...regs.map(r=>[r,r])],I.reg,'Regional'):''}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${forcado!=='dre'?sel('indMes',[['','Todos'],...['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'].map((m,i)=>[String(i),m+'/'+String(I.ano).slice(2)])],I.mes??'','Mês'):''}${subir}</div></div>`;
   return topo+(aba==='dre'?telaDRE(D):aba==='fluxo-bi'?await window.V3BI.telaFluxo(D):await window.V3BI.telaGestao(D))}
 // ---------- regras da DRE (competência dos fatos): receita = faturamento; custo = CMV; empréstimo só os juros;
 // compra de mercadoria e de imobilizado não são despesa (o custo entra pelo CMV, o bem pelo ativo)
@@ -259,7 +268,7 @@ document.addEventListener('click',ev=>{const v=ev.target.closest('[data-drev]');
   const an=ev.target.closest('[data-drea]');if(an&&!an.disabled){I.dreAna=an.dataset.drea;render(true);return}
   const g=ev.target.closest('[data-dreg]');if(g){I.dreAb[g.dataset.dreg]=!I.dreAb[g.dataset.dreg];render(true)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-indtab]');if(t){I.tab=t.dataset.indtab;render(true)}});
-document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}});
+document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';I.reg='';I.mes='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}else if(t.id==='indReg'){I.reg=t.value;render(true)}else if(t.id==='indMes'){I.mes=t.value;render(true)}});
 // no Gestor, os links "abrir fluxo/comparativo" do painel das bases trocam de aba em vez de sair da tela
 document.addEventListener('click',ev=>{const g=ev.target.closest('[data-v3go]');if(!g||location.hash!=='#indicadores')return;const d=g.dataset.v3go;if(d==='fluxo-bi'||d==='gestao'){ev.stopImmediatePropagation();if(g.dataset.visao)S.v3.visao=g.dataset.visao;if(g.dataset.regime)S.v3.regime=g.dataset.regime;I.tab=d;render(true)}},true);
 

@@ -7,7 +7,7 @@
 // Não muda nenhuma tela existente: é um item novo do menu.
 (()=>{
 if(typeof S==='undefined'||typeof ROTAS==='undefined'||!window.FontesDados)return;
-const P=S.fxs=S.fxs||{emp:null,tab:'fluxo',ano:null,tri:'',mes:'',un:'',bco:'',cd:'',ab:{},abM:{},cache:{}};P.fs=P.fs||'base';
+const P=S.fxs=S.fxs||{emp:null,tab:'fluxo',ano:null,tri:'',mes:'',un:'',bco:'',cd:'',ab:{},abM:{},cache:{}};P.fs=P.fs||'base';P.reg=P.reg||'';
 const MS=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const SEC=[['op','Fluxo operacional',['receita_bruta','deducoes','custos','despesas_operacionais','ir_csll','outras']],['fin','Fluxo financeiro',['resultado_financeiro']],['nop','Não operacional, investimentos e financiamentos',['nao_operacional','_']]];
 const nomeG=g=>g==='_'?'Sem grupo da DRE':(GRUPOS[g]||g);
@@ -29,8 +29,11 @@ const css=document.createElement('style');css.textContent=`
 .fxs-bar small{color:var(--ink-2);font-size:11.5px}
 `;document.head.appendChild(css);
 
-async function linhas(emp){const ck=emp+':';const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};
-  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''))}
+async function linhas(emp){
+  // grupo (painel com o FLUXO de todas as empresas): usa o fluxo do grupo inteiro, não só a base subida
+  if(window.GrupoDados){try{const g=await GrupoDados.linhas(emp);if(g&&g.length)return g}catch(e){console.warn(e)}}
+  const ck=emp+':';const I=S.indic=S.indic||{cache:{}};I.cache=I.cache||{};
+  if(!I.cache[ck])I.cache[ck]=await todos(()=>sb.from('dados_linhas').select('empresa_id,base_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp).order('id'));return I.cache[ck].filter(l=>!/^(FAT|CMV)/i.test(l.conta_codigo||''))}
 // extratos: conciliação (saldo inicial/final, entradas e saídas por conta) e linhas da auditoria, por mês, do painel do Caixa e auditoria
 async function extratos(emp){if(P.cache['x:'+emp])return P.cache['x:'+emp];
   const {data}=await sb.from('dados_paineis').select('periodo,parte,conteudo').eq('empresa_id',emp).in('parte',['perguntas','resumo','auditoria']).order('periodo',{ascending:false});
@@ -38,7 +41,7 @@ async function extratos(emp){if(P.cache['x:'+emp])return P.cache['x:'+emp];
   for(const r of data||[]){const c=r.conteudo||{};
     if(r.parte==='perguntas'&&c.saldo_partida?.data&&(!sp||c.saldo_partida.data>sp.data))sp=c.saldo_partida;
     if(r.parte==='perguntas'&&c.saldo_partida?.bancos)Object.keys(c.saldo_partida.bancos).forEach(b=>bancos.add(b));
-    if(r.parte==='resumo')for(const x of c.conciliacao||[]){bancos.add(x.conta_bancaria);(conc[r.periodo]=conc[r.periodo]||{})[x.conta_bancaria]={si:+x.saldo_inicial||0,sf:+x.saldo_final_extrato||0,ee:+x.entradas_extrato||0,se:-Math.abs(+x.saidas_extrato||0)}}
+    if(r.parte==='resumo')for(const x of c.conciliacao||[]){bancos.add(x.conta_bancaria);(conc[r.periodo]=conc[r.periodo]||{})[x.conta_bancaria]={rg:x.regional||'',si:+x.saldo_inicial||0,sf:+x.saldo_final_extrato||0,ee:+x.entradas_extrato||0,se:-Math.abs(+x.saidas_extrato||0)}}
     if(r.parte==='auditoria'&&c.rows){const {cols,dic,rows}=c;const ix=n=>cols.indexOf(n),iv=ix('valor_extrato'),idt=ix('data'),ib=ix('conta_bancaria'),is=ix('status');
       for(const a of rows){const v=a[iv];if(v==null||v==='')continue;const st=dic.status?dic.status[a[is]]:a[is];if(/^Repetido/.test(st||''))continue;lin.push({d:String(a[idt]).slice(0,10),v:+v,b:dic.conta_bancaria?dic.conta_bancaria[a[ib]]:a[ib]})}}}
   return P.cache['x:'+emp]={conc,lin,sp,bancos:[...bancos].sort()}}
@@ -48,15 +51,17 @@ async function vFluxoSaldos(){
   if(!emps.some(e=>e.id===P.emp))P.emp=(selEmp()[0]||emps[0]).id;const emp=P.emp;
   let ls;try{ls=await linhas(emp)}catch(e){return vazio('Fluxo e saldos ainda não ativado','<p style="margin:0">Falta aplicar no banco a atualização 0030 (Gevans Dados).</p>')}
   if(!ls.length)return vazio('Suba a primeira base','<p style="margin:0">O fluxo e os saldos aparecem assim que a empresa tiver uma base em Conexões de dados.</p>',podeEditar(emp)?'<button class="btn" data-v3go="conexoes">Subir dados</button>':'');
-  const rs=ls.filter(l=>l.tipo==='realizado').map(l=>({d:(l.data_caixa||l.competencia).slice(0,10),v:+l.valor,g:l.grupo_dre||'_',c:(l.conta_codigo?l.conta_codigo+' ':'')+l.conta_nome,n:l.conta_nome,cod:l.conta_codigo,u:l.unidade||''}));
+  const rs=ls.filter(l=>l.tipo==='realizado').map(l=>({d:(l.data_caixa||l.competencia).slice(0,10),v:+l.valor,g:l.grupo_dre||'_',c:(l.conta_codigo?l.conta_codigo+' ':'')+l.conta_nome,n:l.conta_nome,cod:l.conta_codigo,u:l.unidade||'',rg:l.regional||''}));
   // nome e grupo do plano de contas mandam (Cadastros), como nos Indicadores
   for(const r of rs){if(!r.cod)continue;const p=(S.contas||[]).find(c=>c.empresa_id===emp&&c.codigo===r.cod);if(p){r.n=p.nome;r.g=p.grupo_dre||r.g}}
-  const uns=[...new Set(rs.map(r=>r.u).filter(Boolean))].sort();if(P.un&&!uns.includes(P.un))P.un='';
+  const regs=[...new Set(rs.map(r=>r.rg).filter(Boolean))].sort();if(P.reg&&!regs.includes(P.reg))P.reg='';
+  const naReg=r=>!P.reg||r.rg===P.reg;
+  const uns=[...new Set(rs.filter(naReg).map(r=>r.u).filter(Boolean))].sort();if(P.un&&!uns.includes(P.un))P.un='';
   const anos=[...new Set(rs.map(r=>r.d.slice(0,4)))].sort();if(!P.ano||!anos.includes(String(P.ano)))P.ano=anos.includes(HOJE.slice(0,4))?HOJE.slice(0,4):anos[anos.length-1];
   const X=await extratos(emp);const bcos=X.bancos;if(P.bco&&!bcos.includes(P.bco))P.bco='';
   const branco=!!P.bco; // conta bancária escolhida: o sistema não traz o banco, então o lado do sistema fica em branco
   const cdOk=v=>!P.cd||(P.cd==='C'?v>0:v<0);
-  const doUn=rs.filter(r=>(!P.un||r.u===P.un)&&cdOk(r.v));
+  const doUn=rs.filter(r=>naReg(r)&&(!P.un||r.u===P.un)&&cdOk(r.v));
   const bSel=b=>!P.bco||b===P.bco;
   // saldos sempre do extrato (conciliação do mês); sem extrato, em branco
   const cM=m=>X.conc[P.ano+'-'+String(m+1).padStart(2,'0')];
@@ -65,11 +70,11 @@ async function vFluxoSaldos(){
   const doAno=doUn.filter(r=>r.d.startsWith(P.ano));
   // saldo pela base do fluxo (padrão): parte do saldo informado (saldo de partida) ou do saldo inicial de um mês com extrato
   // e anda com o realizado da base; o extrato só alimenta a Auditoria por conta e a visão "Saldo pelo extrato"
-  const doSaldo=rs.filter(r=>!P.un||r.u===P.un),net={};for(const r of doSaldo){const km=r.d.slice(0,7);net[km]=(net[km]||0)+r.v}
+  const doSaldo=rs.filter(r=>naReg(r)&&(!P.un||r.u===P.un)),net={};for(const r of doSaldo){const km=r.d.slice(0,7);net[km]=(net[km]||0)+r.v}
   const iniM={};let fonteB='';
   if(X.sp){const sp=X.sp,src=P.un&&sp.unidades?{[P.un]:sp.unidades[P.un]}:(sp.bancos||sp.unidades||{});const tot=Object.values(src).reduce((a,b)=>a+(+b||0),0),km=sp.data.slice(0,7);
     iniM[km]=tot-doSaldo.filter(r=>r.d.startsWith(km)&&r.d<=sp.data).reduce((a,r)=>a+r.v,0);fonteB='saldo informado em '+dt(sp.data)+'/'+sp.data.slice(2,4)}
-  else{const p0=Object.keys(X.conc).sort()[0];if(p0&&!P.un){iniM[p0]=Object.values(X.conc[p0]).reduce((a,b)=>a+b.si,0);fonteB='saldo inicial do extrato de '+MS[+p0.slice(5)-1]+'/'+p0.slice(2,4)}}
+  else{const p0=Object.keys(X.conc).sort()[0];if(p0&&!P.un){iniM[p0]=Object.values(X.conc[p0]).filter(b=>!P.reg||b.rg===P.reg).reduce((a,b)=>a+b.si,0);fonteB='saldo inicial do extrato de '+MS[+p0.slice(5)-1]+'/'+p0.slice(2,4)}}
   const kAnc=Object.keys(iniM)[0];
   if(kAnc){const ks=[...new Set([...Object.keys(net),kAnc,...MS.map((_,i)=>P.ano+'-'+String(i+1).padStart(2,'0'))])].sort(),i0=ks.indexOf(kAnc);
     for(let i=i0+1;i<ks.length;i++)iniM[ks[i]]=iniM[ks[i-1]]+(net[ks[i-1]]||0);for(let i=i0-1;i>=0;i--)iniM[ks[i]]=iniM[ks[i+1]]-(net[ks[i]]||0)}
@@ -85,11 +90,13 @@ async function vFluxoSaldos(){
     ${sel('fxsCd',[['','C e D'],['C','Só C · entradas'],['D','Só D · saídas']],P.cd,'Movimento')}
     ${sel('fxsFs',[['base','Pela base do fluxo'],['extrato','Pelo extrato dos bancos']],P.fs,'Saldo')}
     ${sel('fxsBco',[['','Todos'+(bcos.length?' ('+bcos.length+')':'')],...bcos.map(b=>[b,b])],P.bco,'Banco')}
+    ${regs.length>1?sel('fxsReg',[['','Todas ('+regs.length+')'],...regs.map(u=>[u,u])],P.reg,'Regional'):''}
     ${uns.length>1?sel('fxsUn',[['','Todas ('+uns.length+')'],...uns.map(u=>[u,u])],P.un,'Empresa'):''}</div>`;
   const temEx=Object.keys(X.conc).length>0;
-  const nota=`<p class="hint" style="margin:8px 0 0">Sistema: realizado pela data de pagamento e recebimento, das bases da empresa. ${pelaBase?`Saldos pela base do fluxo${fonteB?': partem do '+esc(fonteB)+' e andam com o realizado da base':' (falta o saldo de partida: informe o saldo dos bancos de uma data)'}. O extrato alimenta a Auditoria por conta.`:`Saldos pelos extratos bancários${temEx?' (meses com extrato: '+Object.keys(X.conc).sort().map(p=>MS[+p.slice(5)-1]+'/'+p.slice(2,4)).join(', ')+')':''}; onde ainda não há extrato, fica em branco.`} Valores em R$ mil.</p>`;
+  const nota=`<p class="hint" style="margin:8px 0 0">Sistema: realizado pela data de pagamento e recebimento, ${ls.fonte?'do '+esc(ls.fonte.nome)+', todas as empresas do grupo':'das bases da empresa'}. ${pelaBase?`Saldos pela base do fluxo${fonteB?': partem do '+esc(fonteB)+' e andam com o realizado da base':' (falta o saldo de partida: informe o saldo dos bancos de uma data)'}. O extrato alimenta a Auditoria por conta.`:`Saldos pelos extratos bancários${temEx?' (meses com extrato: '+Object.keys(X.conc).sort().map(p=>MS[+p.slice(5)-1]+'/'+p.slice(2,4)).join(', ')+')':''}; onde ainda não há extrato, fica em branco.`} Valores em R$ mil.</p>`;
   const aviso=branco?`<p class="hint" style="margin:0 0 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">${esc(P.bco)}: o sistema não traz a conta bancária, então o lado do sistema fica em branco; o lado do extrato mostra só esta conta.</p>`:'';
-  return `<div class="v3 fxs">${topo}${aviso}${P.tab==='saldos'?(pelaBase?telaSaldosBase(doAno,meses,ini,fim,branco,doSaldo):telaSaldos(doAno,meses,ini,fim,X,cM,bSel,bcos,branco,cdOk)):telaFluxo(doAno,meses,ini,fim,branco,pelaBase?'base':'extrato')}${nota}</div>`}
+  let orig='';if(window.Origem){try{const {data:bs}=await sb.from('dados_bases').select('id,nome,atualizado_em').eq('empresa_id',emp);orig=Origem.notas({ctx:'fluxo',bs:[...(bs||[]),...(ls.fonte?[ls.fonte]:[])],ano:+P.ano,rows:ls.filter(l=>!P.reg||l.regional===P.reg).map(l=>({b:l.base_id,g:l.grupo_dre||'_',k:String(l.data_caixa||l.competencia).slice(0,7),v:+l.valor,tipo:l.tipo,nome:l.conta_nome}))})}catch(e){console.warn(e)}}
+  return `<div class="v3 fxs">${topo}${aviso}${P.tab==='saldos'?(pelaBase?telaSaldosBase(doAno,meses,ini,fim,branco,doSaldo):telaSaldos(doAno,meses,ini,fim,X,cM,bSel,bcos,branco,cdOk)):telaFluxo(doAno,meses,ini,fim,branco,pelaBase?'base':'extrato')}${nota}${orig}</div>`}
 
 function telaFluxo(rs,meses,ini,fim,branco,fonte){if(branco)rs=[];const ft=fonte==='base'?'base':'extrato';
   const vm=f=>meses.map(m=>f(m)),som=a=>a.reduce((x,y)=>x+(y||0),0);
@@ -157,8 +164,8 @@ function telaSaldosBase(rs,meses,ini,fim,branco,doSaldo){const C=P.cd!=='D',D=P.
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-fxstab]');if(t){P.tab=t.dataset.fxstab;render(true);return}
   const a=ev.target.closest('[data-fxsab]');if(a){const key=a.dataset.fxsab;P.ab[key]=key.includes('|')?!P.ab[key]:P.ab[key]===false;render(true);return}
   const m=ev.target.closest('[data-fxsm]');if(m){P.abM[m.dataset.fxsm]=!P.abM[m.dataset.fxsm];render(true)}});
-document.addEventListener('change',ev=>{const t=ev.target,map={fxsEmp:'emp',fxsAno:'ano',fxsTri:'tri',fxsMes:'mes',fxsUn:'un',fxsBco:'bco',fxsCd:'cd',fxsFs:'fs'};if(!map[t.id])return;P[map[t.id]]=t.value;
-  if(t.id==='fxsTri')P.mes='';if(t.id==='fxsMes'&&t.value!=='')P.tri='';if(t.id==='fxsEmp'){P.un='';P.bco=''}render(true)});
+document.addEventListener('change',ev=>{const t=ev.target,map={fxsEmp:'emp',fxsAno:'ano',fxsTri:'tri',fxsMes:'mes',fxsUn:'un',fxsReg:'reg',fxsBco:'bco',fxsCd:'cd',fxsFs:'fs'};if(!map[t.id])return;P[map[t.id]]=t.value;
+  if(t.id==='fxsTri')P.mes='';if(t.id==='fxsMes'&&t.value!=='')P.tri='';if(t.id==='fxsEmp'){P.un='';P.bco='';P.reg=''}if(t.id==='fxsReg')P.un='';render(true)});
 
 if(!ROTAS.some(x=>x[0]==='fluxo-saldos'))ROTAS.push(['fluxo-saldos','Fluxo e saldos']);
 TITULOS['fluxo-saldos']='Fluxo e saldos';VIEWS['fluxo-saldos']=vFluxoSaldos;
