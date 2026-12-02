@@ -186,13 +186,14 @@ async function vIndicadores(forcado){
   const selEmpI=emps.length>1?`<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><label class="hint">Empresa<br><select id="indEmp" class="v3-sel">${emps.map(e=>`<option value="${e.id}" ${e.id===emp?'selected':''}>${esc(nomeEmp(e))}</option>`).join('')}</select></label></div>`:'';
   if(!bs.length)return selEmpI+vazio('Suba a primeira base','<p style="margin:0">Envie sua planilha de orçado e realizado (Excel, CSV ou PDF), um link de API ou conecte o banco de dados. Os indicadores aparecem na hora.</p>',subir);
   if(I.base&&!bs.some(b=>b.id===I.base))I.base='';
-  const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
+  const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,base_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
   let {rows}=F.deLinhasSalvas(I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
   // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
   const B_=window.V3BI,temAnt=anos.includes(String(I.ano-1));let ant=null;
   if(temAnt){const Dp=F.montarD(rows,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
-  const D=F.montarD(rows,I.ano,{});D.ant=ant;window.V3BI.usar(D);const aba=forcado||I.tab;
+  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.origem=!!window.Origem;
+  if(window.Origem)Origem.preparar(I.cache[ck],bs,I.ano,forcado==='dre'?null:l=>!F.soDRE(l.conta_codigo));window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   const topo=`<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
@@ -244,10 +245,10 @@ function telaDRE(D){const B=window.V3BI,L=B.linhasMatriz(D,I.dreV,'competencia')
   const segA=`<div class="v3-seg" role="group" aria-label="Análise">${[['','Valores'],['av','AV % mensal'],['ah','AH % vs '+(D.a-1)]].map(([a,b])=>`<button type="button" aria-pressed="${ana===a}" data-drea="${a}" ${a==='ah'&&!P?'disabled title="Sem dados do ano anterior"':''}>${b}</button>`).join('')}</div>`;
   const legenda=ana==='av'?' · AV = % da receita líquida do mesmo mês':ana==='ah'?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:' · escolha AV ou AH para ver as análises';
   return `<div class="v3"><div class="panel"><div class="v3-ph"><div><h2>DRE ${D.a} · ${DREV[I.dreV]}</h2><p class="hint" style="margin:2px 0 0">R$ mil · competência · ${I.dreV==='realizado'&&D.corte<12?'realizado até '+MESES[Math.max(D.corte,1)-1]+'/'+String(D.a).slice(2)+' · ':''}clique no grupo para ver as contas${legenda}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${segA}${seg}</div></div>
-   ${notaDRE()}
+   ${notaDRE()}${window.Origem?Origem.painel('','DRE por competência (mês em que a venda, o custo ou a despesa aconteceu), não pela data de pagamento. Valores em R$ mil.'):''}
    <div class="v3-mx"><table><thead><tr><th>Conta</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th>${ana==='ah'?`<th>Total ${D.a-1}</th>`:''}</tr></thead><tbody>
    ${rows.map(r_=>r_.t==='s'?`<tr style="font-weight:700"><td style="background:var(--surface-2)">${esc(r_.n)}</td>${tds(r_.v,antG['s:'+r_.n]?.v).replace(/<td>/g,'<td style="background:var(--surface-2)">')}</tr>`
-     :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v,antG[r_.g]?.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}</td>${tds(c.vals,antC[c.id])}</tr>`).join(''):'')).join('')}
+     :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v,antG[r_.g]?.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}${window.Origem?Origem.chip(c.id):''}</td>${tds(c.vals,antC[c.id])}</tr>`).join(''):'')).join('')}
    </tbody></table></div></div></div>`}
 function notaDRE(){const R=I.dreRegra||{};const it=[];
   it.push('Fora da DRE: amortização de empréstimo (entra só o juro) e compra de imobilizado'+(R.temCMV?' e compra de mercadoria (o custo vem do CMV)':'')+(R.fora?` (R$ ${Math.round(Math.abs(R.fora)/1000).toLocaleString('pt-BR')} mil no ano)`:'')+'.');
