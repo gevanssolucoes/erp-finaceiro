@@ -189,7 +189,10 @@ async function vIndicadores(forcado){
   const ck=emp+':'+I.base;if(!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
   let {rows}=F.deLinhasSalvas(I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=F.anoPadrao(rows,HOJE);
-  const D=F.montarD(rows,I.ano,{});window.V3BI.usar(D);const aba=forcado||I.tab;
+  // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
+  const B_=window.V3BI,temAnt=anos.includes(String(I.ano-1));let ant=null;
+  if(temAnt){const Dp=F.montarD(rows,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
+  const D=F.montarD(rows,I.ano,{});D.ant=ant;window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   const topo=`<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
@@ -216,20 +219,34 @@ const DRE_LIN=[['receita_bruta','Receita bruta'],['deducoes','(−) Deduções']
   ['resultado_financeiro','(±) Resultado financeiro'],['outras','(±) Outras receitas e despesas'],['=','Resultado antes do IR e CSLL'],['ir_csll','(−) IR e CSLL'],['=','Lucro líquido'],['nao_operacional','(±) Não operacional'],['_','(±) Sem grupo da DRE'],['=','Resultado final']];
 I.dreV=I.dreV||'realizado';I.dreAb=I.dreAb||{};
 function telaDRE(D){const B=window.V3BI,L=B.linhasMatriz(D,I.dreV,'competencia');const z=()=>Array(12).fill(0);
-  const G={},C={};L.forEach(l=>{if(l.tipo==='g')G[l.id]=l.vals;else if(l.tipo==='c')(C[l.g]=C[l.g]||[]).push(l)});
   const soma=v=>v.reduce((a,b)=>a+b,0),vazio=m=>I.dreV==='realizado'&&m>=D.corte;
   const k=v=>{const t=Math.round(v/1000);return t===0?'–':(t<0?'−':'')+Math.abs(t).toLocaleString('pt-BR')};
-  let acc=z(),rl=null;const rows=[];
-  for(const [g,n,tag] of DRE_LIN){if(g==='='){const v=acc.slice();if(tag==='rl')rl=v;rows.push({t:'s',n,v});continue}
-    if(g==='_'&&!G._)continue;const v=G[g]||z();acc=acc.map((a,i)=>a+v[i]);rows.push({t:'g',g,n,v,cs:C[g]||[]})}
-  const rlT=soma(rl||z());const av=v=>rlT?((soma(v)/rlT)*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%':'';
-  const tds=v=>MESES.map((_,m)=>`<td>${vazio(m)?'':k(v[m])}</td>`).join('')+`<td><b>${k(soma(v))}</b></td><td>${av(v)}</td>`;
+  // monta as linhas da DRE (grupos + subtotais) de uma lista do motor; serve para o ano e para o ano anterior
+  const montar=L=>{const G={},C={};L.forEach(l=>{if(l.tipo==='g')G[l.id]=l.vals;else if(l.tipo==='c')(C[l.g]=C[l.g]||[]).push(l)});
+    let acc=z(),rl=z();const rows=[];
+    for(const [g,n,tag] of DRE_LIN){if(g==='='){const v=acc.slice();if(tag==='rl')rl=v;rows.push({t:'s',n,v});continue}
+      if(g==='_'&&!G._)continue;const v=G[g]||z();acc=acc.map((a,i)=>a+v[i]);rows.push({t:'g',g,n,v,cs:C[g]||[]})}
+    return {rows,rl}};
+  const {rows,rl}=montar(L),P=D.ant?montar(D.ant.dre):null;
+  const antG=P?Object.fromEntries(P.rows.map(r=>[r.t==='s'?'s:'+r.n:r.g,r])):{},antC=P?Object.fromEntries(P.rows.flatMap(r=>(r.cs||[]).map(c=>[c.id,c.vals]))):{};
+  const ana=['av','ah'].includes(I.dreAna)&&!(I.dreAna==='ah'&&!P)?I.dreAna:'';
+  const meses=MESES.map((_,m)=>m).filter(m=>!vazio(m)),somaM=v=>meses.reduce((a,m)=>a+v[m],0);
+  // % só quando o valor aparece na tabela (≥ R$ 500); AH acima de 999% vira ">999%" (base do ano anterior pequena demais)
+  const pc=x=>!isFinite(x)?'':Math.abs(x)>9.99?(x>0?'>+999%':'<−999%'):(x*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  const avM=(v,m)=>Math.abs(v)>=500&&Math.abs(rl[m])>=500?pc(v/rl[m]):'',ahM=(v,p)=>Math.abs(p||0)>=500?pc((v-p)/Math.abs(p)):'';
+  const cor=(v,p)=>v-p>=0?'var(--v3-in)':'var(--bad)';
+  const sub=(v,p,m)=>{if(ana==='av')return `<span class="dv" style="color:var(--ink-3)">${avM(v,m)}</span>`;if(ana==='ah'&&p!=null){const t=ahM(v,p);return t?`<span class="dv" style="color:${cor(v,p)}">${t}</span>`:''}return ''};
+  const tds=(v,pv)=>MESES.map((_,m)=>`<td>${vazio(m)?'':k(v[m])+sub(v[m],pv?pv[m]:null,m)}</td>`).join('')
+    +`<td><b>${k(somaM(v))}</b>${ana==='av'?`<span class="dv" style="color:var(--ink-3)">${somaM(rl)?pc(somaM(v)/somaM(rl)):''}</span>`:ana==='ah'&&pv?(t=>t?`<span class="dv" style="color:${cor(somaM(v),somaM(pv))}">${t}</span>`:'')(ahM(somaM(v),somaM(pv))):''}</td>`
+    +(ana==='ah'?`<td>${pv?k(somaM(pv)):''}</td>`:'');
   const seg=`<div class="v3-seg" role="group" aria-label="Visão">${Object.entries(DREV).map(([a,b])=>`<button type="button" aria-pressed="${I.dreV===a}" data-drev="${a}">${b}</button>`).join('')}</div>`;
-  return `<div class="v3"><div class="panel"><div class="v3-ph"><div><h2>DRE ${D.a} · ${DREV[I.dreV]}</h2><p class="hint" style="margin:2px 0 0">R$ mil · competência · ${I.dreV==='realizado'&&D.corte<12?'realizado até '+MESES[Math.max(D.corte,1)-1]+'/'+String(D.a).slice(2)+' · ':''}clique no grupo para ver as contas · AV = % da receita líquida</p></div>${seg}</div>
+  const segA=`<div class="v3-seg" role="group" aria-label="Análise">${[['','Valores'],['av','AV % mensal'],['ah','AH % vs '+(D.a-1)]].map(([a,b])=>`<button type="button" aria-pressed="${ana===a}" data-drea="${a}" ${a==='ah'&&!P?'disabled title="Sem dados do ano anterior"':''}>${b}</button>`).join('')}</div>`;
+  const legenda=ana==='av'?' · AV = % da receita líquida do mesmo mês':ana==='ah'?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:' · escolha AV ou AH para ver as análises';
+  return `<div class="v3"><div class="panel"><div class="v3-ph"><div><h2>DRE ${D.a} · ${DREV[I.dreV]}</h2><p class="hint" style="margin:2px 0 0">R$ mil · competência · ${I.dreV==='realizado'&&D.corte<12?'realizado até '+MESES[Math.max(D.corte,1)-1]+'/'+String(D.a).slice(2)+' · ':''}clique no grupo para ver as contas${legenda}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${segA}${seg}</div></div>
    ${notaDRE()}
-   <div class="v3-mx"><table><thead><tr><th>Conta</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th><th>AV</th></tr></thead><tbody>
-   ${rows.map(r_=>r_.t==='s'?`<tr style="font-weight:700"><td style="background:var(--surface-2)">${esc(r_.n)}</td>${tds(r_.v).replace(/<td>/g,'<td style="background:var(--surface-2)">')}</tr>`
-     :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}</td>${tds(c.vals)}</tr>`).join(''):'')).join('')}
+   <div class="v3-mx"><table><thead><tr><th>Conta</th>${MESES.map(m=>`<th>${m}</th>`).join('')}<th>Total</th>${ana==='ah'?`<th>Total ${D.a-1}</th>`:''}</tr></thead><tbody>
+   ${rows.map(r_=>r_.t==='s'?`<tr style="font-weight:700"><td style="background:var(--surface-2)">${esc(r_.n)}</td>${tds(r_.v,antG['s:'+r_.n]?.v).replace(/<td>/g,'<td style="background:var(--surface-2)">')}</tr>`
+     :`<tr><td><button type="button" data-dreg="${r_.g}" style="all:unset;cursor:pointer">${r_.cs.length?(I.dreAb[r_.g]?'▾ ':'▸ '):''}${esc(r_.n)}</button></td>${tds(r_.v,antG[r_.g]?.v)}</tr>`+(I.dreAb[r_.g]?r_.cs.map(c=>`<tr style="color:var(--ink-2)"><td style="padding-left:28px" title="${esc(c.id)}">${esc(c.nome)}</td>${tds(c.vals,antC[c.id])}</tr>`).join(''):'')).join('')}
    </tbody></table></div></div></div>`}
 function notaDRE(){const R=I.dreRegra||{};const it=[];
   it.push('Fora da DRE: amortização de empréstimo (entra só o juro) e compra de imobilizado'+(R.temCMV?' e compra de mercadoria (o custo vem do CMV)':'')+(R.fora?` (R$ ${Math.round(Math.abs(R.fora)/1000).toLocaleString('pt-BR')} mil no ano)`:'')+'.');
@@ -238,6 +255,7 @@ function notaDRE(){const R=I.dreRegra||{};const it=[];
   if(!R.temCMV)it.push('<b>Custo:</b> por enquanto pelas compras de mercadoria. Falta importar o <b>CMV</b> (custo da mercadoria vendida) das vendas.');
   return `<div class="effect" style="margin:8px 0 0;font-size:12.5px">${it.join(' ')}</div>`}
 document.addEventListener('click',ev=>{const v=ev.target.closest('[data-drev]');if(v){I.dreV=v.dataset.drev;render(true);return}
+  const an=ev.target.closest('[data-drea]');if(an&&!an.disabled){I.dreAna=an.dataset.drea;render(true);return}
   const g=ev.target.closest('[data-dreg]');if(g){I.dreAb[g.dataset.dreg]=!I.dreAb[g.dataset.dreg];render(true)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-indtab]');if(t){I.tab=t.dataset.indtab;render(true)}});
 document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}});
