@@ -1,7 +1,8 @@
 // Gevans Dados · conector de entrada. Busca dados para uma base da empresa, como o "Obter dados" do Power BI:
 //   tipo "web":       baixa um link de API ou arquivo (JSON ou CSV), com cabeçalhos opcionais (ex.: token).
 //   tipo "postgres" | "mysql" | "sqlserver": roda UMA consulta SELECT só de leitura no banco do cliente.
-// Só usuários logados com permissão de edição na empresa. Senhas e tokens não são guardados: valem só para esta chamada.
+// Só usuários logados com permissão de edição na empresa. Senhas e tokens valem só para a chamada, exceto a senha de uma base SQL
+// que a pessoa pediu para guardar (acao "guardar_senha"): fica cifrada em dados_segredos e só esta função lê, para o botão Atualizar.
 // Bloqueia endereços internos (rede privada, localhost, metadados de nuvem). Até 100 mil linhas e 30 s por consulta.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import postgres from "npm:postgres@3.4.5";
@@ -113,6 +114,24 @@ async function web(c: any) {
   return { conteudo: new TextDecoder().decode(buf), tipo: r.headers.get("content-type") ?? "" };
 }
 
+// ---------- senha guardada: AES-GCM com chave derivada de DADOS_CHAVE (ou da chave de serviço), nunca volta para o app
+async function chave(): Promise<CryptoKey> {
+  const base = Deno.env.get("DADOS_CHAVE") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("gevans-dados-segredo:" + base));
+  return crypto.subtle.importKey("raw", h, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const deB64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+async function cifra(txt: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await chave(), new TextEncoder().encode(txt)));
+  return b64(iv) + "." + b64(c);
+}
+async function decifra(s: string) {
+  const [iv, c] = s.split(".");
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(iv) }, await chave(), deB64(c)));
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -123,6 +142,34 @@ Deno.serve(async (req) => {
     const c = await req.json().catch(() => ({}));
     const { data: ue } = await quem.from("usuarios_empresas").select("papel").eq("usuario_id", user.id).eq("empresa_id", c.empresa_id ?? "").maybeSingle();
     if (!ue || !["admin", "financeiro"].includes(ue.papel)) return json({ erro: "Só quem edita a empresa pode buscar dados para ela." }, 403);
+
+    const adm = () => createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    // guarda (ou troca) a senha de uma base SQL desta empresa
+    if (c.acao === "guardar_senha") {
+      if (!c.senha) return json({ erro: "Digite a senha." }, 400);
+      const cif = await cifra(String(c.senha));
+      if (c.segredo_id) {
+        const { data } = await adm().from("dados_segredos").update({ cifrado: cif, atualizado_em: new Date().toISOString() })
+          .eq("id", c.segredo_id).eq("empresa_id", c.empresa_id).select("id").maybeSingle();
+        if (data) return json({ segredo_id: data.id });
+      }
+      const { data, error } = await adm().from("dados_segredos").insert({ empresa_id: c.empresa_id, cifrado: cif }).select("id").single();
+      if (error) throw error;
+      return json({ segredo_id: data.id });
+    }
+    // atualizar uma base guardada: servidor, consulta e senha vêm do que está guardado (não do que o app manda)
+    if (c.base_id) {
+      const { data: b } = await adm().from("dados_bases").select("empresa_id,config").eq("id", c.base_id).eq("empresa_id", c.empresa_id).maybeSingle();
+      const cfg = b?.config as any;
+      if (!cfg?.sql) return json({ erro: "Esta base não tem consulta guardada." }, 400);
+      let senha = c.senha;
+      if (!senha && cfg.segredo_id) {
+        const { data: sg } = await adm().from("dados_segredos").select("cifrado").eq("id", cfg.segredo_id).eq("empresa_id", c.empresa_id).maybeSingle();
+        if (sg) senha = await decifra(sg.cifrado);
+      }
+      if (!senha) return json({ erro: "Digite a senha do banco.", precisa_senha: true }, 400);
+      Object.assign(c, { tipo: cfg.tipo, host: cfg.host, porta: cfg.porta, banco: cfg.banco, usuario: cfg.usuario, sql: cfg.sql, ssl: cfg.ssl, senha });
+    }
 
     if (c.tipo === "web") return json(await web(c));
     if (!["postgres", "mysql", "sqlserver"].includes(c.tipo)) return json({ erro: "Tipo de conexão desconhecido." }, 400);

@@ -85,23 +85,27 @@ async function vConexoes(){
   return `<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end"><p class="hint" style="margin:0;max-width:720px">Traga dados de onde o cliente já tem (como no Power BI) e entregue para onde ele precisa. Tudo separado por empresa.</p>${selE}</div>
    <div class="cx-grid" style="margin-top:12px">
     <section class="panel"><h2 style="font-size:15px;margin:0">Obter dados</h2>${pode?`<div class="cx-fontes" role="group" aria-label="Fonte">${[['arquivo','Arquivo'],['web','Link de API'],['sql','Banco SQL']].map(([k_,n])=>`<button type="button" aria-pressed="${C.fonte===k_}" data-cxfonte="${k_}">${n}</button>`).join('')}</div>${blocoFonte()}`:'<p class="hint">Seu acesso é só de consulta nesta empresa.</p>'}</section>
-    <section class="panel"><h2 style="font-size:15px;margin:0 0 6px">Bases guardadas</h2>${lista}</section>
+    <section class="panel"><h2 style="font-size:15px;margin:0 0 6px">Bases guardadas</h2>${lista}${C.atu?blocoAtualizar():''}</section>
    </div>
-   ${C.atu?blocoAtualizar():''}
    ${C.n?blocoMapa():''}
    ${C.ver?await blocoVer(emp):''}
    <h2 style="font-size:16px;margin:22px 0 0">Entregar dados</h2>
    ${blocoAcessos(emp,ac)}`}
 
-// ---------- atualizar uma base SQL guardada: só quando a pessoa clica; a senha é digitada na hora e não fica guardada
-function blocoAtualizar(){const b=C.cache.bases?.find(x=>x.id===C.atu);if(!b||!b.config)return '';const c=b.config;
-  return `<div class="panel" id="cxAtu" style="margin-top:14px"><h2 style="font-size:15px;margin:0 0 4px">Atualizar “${esc(b.nome)}”</h2>
-   <p class="hint" style="margin:0 0 8px">Busca de novo no banco ${esc(c.banco||'')} (${esc(c.host||'')}) com a mesma consulta e troca as linhas desta base. Última atualização: ${dataBR(b.atualizado_em)}.</p>
-   <div class="cx-form"><label>Usuário<input value="${esc(c.usuario||'')}" disabled></label><label>Senha do banco<input id="cxAtuSenha" type="password" autocomplete="new-password"></label></div>
-   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-cx="atualizar-base">Atualizar agora</button><button class="btn ghost" data-cx="fechar-atu">Cancelar</button></div>
-   <p class="hint" style="margin:6px 0 0">A senha não fica guardada: ela vai só nesta busca.</p></div>`}
-async function atualizarBase(bt){const b=C.cache.bases.find(x=>x.id===C.atu);const c=b.config;const senha=document.getElementById('cxAtuSenha').value;if(!senha)throw new Error('Digite a senha do banco.');
-  bt.textContent='Consultando o banco…';const r=await conector({tipo:c.tipo,host:c.host,porta:c.porta,banco:c.banco,usuario:c.usuario,senha,sql:c.sql});
+// ---------- atualizar uma base SQL guardada: só quando a pessoa clica, com a mesma consulta e o mesmo servidor.
+// A senha é digitada uma vez e fica guardada cifrada no servidor (dados_segredos); depois é um clique.
+function blocoAtualizar(){const b=C.cache.bases?.find(x=>x.id===C.atu);if(!b||!b.config)return '';const c=b.config,tem=!!c.segredo_id&&!C.trocaSenha;
+  return `<div id="cxAtu" style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)"><b>Atualizar “${esc(b.nome)}”</b>
+   <p class="hint" style="margin:2px 0 8px">Busca de novo no banco ${esc(c.banco||'')} com a mesma consulta e troca as linhas desta base. Última atualização: ${dataBR(b.atualizado_em)}.</p>
+   ${tem?'':`<div class="cx-form"><label>Senha do banco (usuário ${esc(c.usuario||'')})<input id="cxAtuSenha" type="password" autocomplete="new-password"></label></div>
+   <label class="hint" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="cxAtuGuardar" checked> Guardar a senha (cifrada) para atualizar com um clique nas próximas vezes</label>`}
+   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn" data-cx="atualizar-base">Atualizar agora</button><button class="btn ghost" data-cx="fechar-atu">Cancelar</button>${tem?'<button class="linkbtn" data-cx="trocar-senha">Trocar a senha guardada</button>':''}</div></div>`}
+async function atualizarBase(bt){const b=C.cache.bases.find(x=>x.id===C.atu);let c=b.config;const campo=document.getElementById('cxAtuSenha'),senha=campo?campo.value:'';
+  if(campo&&!senha)throw new Error('Digite a senha do banco.');
+  bt.textContent='Consultando o banco…';
+  let r;try{r=await conector({base_id:b.id,...(senha?{senha}:{})})}
+  catch(e){if(/Digite a senha|recusados/i.test(e.message)){C.trocaSenha=true;await render(true);document.getElementById('cxAtuSenha')?.focus()}throw e}
+  if(senha&&document.getElementById('cxAtuGuardar')?.checked){const g=await conector({acao:'guardar_senha',senha,segredo_id:c.segredo_id||null});c={...c,segredo_id:g.segredo_id}}
   const t=F.tabelaDeObjetos(r.linhas,'Consulta');if(!t.linhas.length)throw new Error('A consulta não trouxe linhas. Nada foi trocado.');
   const mapa=c.mapa&&Object.keys(c.mapa).length?c.mapa:F.detectar(t.cab);const n=F.normalizar(t,mapa);if(!n.rows.length)throw new Error('As colunas mudaram e nenhuma linha foi reconhecida. Nada foi trocado.');
   // grava a base nova inteira antes de apagar a antiga: se algo falhar no meio, a antiga continua valendo
@@ -110,7 +114,7 @@ async function atualizarBase(bt){const b=C.cache.bases.find(x=>x.id===C.atu);con
   for(let i=0;i<ls.length;i+=1000){bt.textContent=`Guardando ${Math.min(i+1000,ls.length)} de ${ls.length}…`;const {error:e2}=await sb.from('dados_linhas').insert(ls.slice(i,i+1000));if(e2){await sb.from('dados_bases').delete().eq('id',nb.id);throw e2}}
   const {error:e3}=await sb.from('dados_bases').delete().eq('id',b.id);if(e3){await sb.from('dados_bases').delete().eq('id',nb.id);throw e3}
   await sb.from('dados_bases').update({nome:b.nome}).eq('id',nb.id);
-  C.atu=null;I.cache={};if(C.ver===b.id)C.ver=nb.id;C.cache.verId=null;
+  C.atu=null;C.trocaSenha=false;I.cache={};if(C.ver===b.id)C.ver=nb.id;C.cache.verId=null;
   toast(`Base “${b.nome}” atualizada: ${num.format(n.rows.length)} linhas (antes ${num.format(b.linhas)}).`);await render(true)}
 
 // ---------- ações
@@ -131,7 +135,7 @@ document.addEventListener('click',async ev=>{
     const ls=await todos(()=>sb.from('dados_linhas').select('empresa_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('base_id',b.id).order('id'));
     const ws=XLSX.utils.json_to_sheet(ls.map(l=>({Tipo:l.tipo==='orcado'?'Orçado':'Realizado','Competência':l.competencia,'Data pagamento':l.data_caixa||'','Código':l.conta_codigo||'',Conta:l.conta_nome,'Grupo DRE':F.GRUPOS[l.grupo_dre]||l.grupo_dre||'',Valor:+l.valor,Empresa:l.unidade||''})));
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Lançamentos');XLSX.writeFile(wb,'base-'+F.norm(b.nome).replace(/[^a-z0-9]+/g,'-')+'.xlsx');return}
-  const at=ev.target.closest('[data-cxatu]');if(at){C.atu=at.dataset.cxatu;await render(true);document.getElementById('cxAtu')?.scrollIntoView({behavior:'smooth'});document.getElementById('cxAtuSenha')?.focus();return}
+  const at=ev.target.closest('[data-cxatu]');if(at){C.atu=at.dataset.cxatu;C.trocaSenha=false;await render(true);document.getElementById('cxAtu')?.scrollIntoView({behavior:'smooth'});document.getElementById('cxAtuSenha')?.focus();return}
   const dl=ev.target.closest('[data-cxdel]');if(dl){if(dl.dataset.ok!=='1'){dl.dataset.ok='1';dl.textContent='Confirmar exclusão';setTimeout(()=>{dl.dataset.ok='';dl.textContent='Excluir'},4000);return}
     const {error}=await sb.from('dados_bases').delete().eq('id',dl.dataset.cxdel);if(error){toast(traduz(error));return}I.cache={};if(C.ver===dl.dataset.cxdel)C.ver=null;toast('Base excluída.');render(true);return}
   const rv=ev.target.closest('[data-cxrev]');if(rv){if(rv.dataset.ok!=='1'){rv.dataset.ok='1';rv.textContent='Confirmar';setTimeout(()=>{rv.dataset.ok='';rv.textContent='Revogar'},4000);return}
@@ -144,7 +148,8 @@ document.addEventListener('click',async ev=>{
     const r=await conector({tipo:g('cxTipo'),host:g('cxHost'),porta:g('cxPorta'),banco:g('cxBanco'),usuario:g('cxUser'),senha:document.getElementById('cxSenha').value,sql:document.getElementById('cxSql').value});
     if(r.cortado)toast('Vieram as primeiras 100 mil linhas.');C.sqlCfg={tipo:g('cxTipo'),host:g('cxHost'),porta:g('cxPorta'),banco:g('cxBanco'),usuario:g('cxUser'),sql:document.getElementById('cxSql').value};carregar([F.tabelaDeObjetos(r.linhas,'Consulta')],'sql',g('cxTipo')+' · '+g('cxHost')+(g('cxBanco')?' / '+g('cxBanco'):''))});
   if(a==='fechar-segredo'){fecharDrawer();return}
-  if(a==='fechar-atu'){C.atu=null;render(true);return}
+  if(a==='fechar-atu'){C.atu=null;C.trocaSenha=false;render(true);return}
+  if(a==='trocar-senha'){C.trocaSenha=true;await render(true);document.getElementById('cxAtuSenha')?.focus();return}
   if(a==='atualizar-base')return ocupado(b,'Atualizando…',()=>atualizarBase(b));
   if(a==='descartar'){C.n=null;C.tabelas=[];render(true);return}
   if(a==='fechar-ver'){C.ver=null;render(true);return}
