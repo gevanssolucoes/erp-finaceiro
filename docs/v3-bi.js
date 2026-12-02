@@ -5,7 +5,7 @@
 // Só lê dados (lançamentos, parcelas, orçamento e premissas). Não altera as telas de Orçamento e boletos.
 (()=>{
 if(typeof S==='undefined'||typeof ROTAS==='undefined')return;
-S.v3=S.v3||{visao:'forecast',regime:'caixa',modo:'gerencial',ver:{},fechados:new Set()};
+S.v3=S.v3||{visao:'forecast',regime:'caixa',modo:'gerencial',ver:{},fechados:new Set()};S.v3.ana=S.v3.ana||"";
 
 IC['gestao']='<path d="M3 12h4l3-8 4 16 3-8h4"/>';
 IC['fluxo-bi']='<rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="17" rx="1"/>';
@@ -206,17 +206,24 @@ function matriz(D,visao,regime){
   const cols=MESES.slice(0,meses);
   const vazioReal=m=>visao==='realizado'&&m>D.corte;
   // desvio em tamanho (despesa menor que o orçado = negativo) e cor pelo efeito no resultado
+  // AV mensal (% das entradas do mês) e AH (contra o mesmo mês do ano anterior, quando a tela tem o ano anterior)
+  const ana=comp?'':S.v3.ana==='av'||(S.v3.ana==='ah'&&D.ant)?S.v3.ana:'';
+  const pAnt=ana==='ah'?Object.fromEntries(D.ant.fluxo.map(r=>[r.tipo+':'+r.id,r.vals])):{};
+  const ent=MESES.map((_,m)=>L.filter(r=>r.tipo==='g').reduce((a,r)=>a+Math.max(0,r.vals[m]),0));
+  const pc=x=>!isFinite(x)?'':Math.abs(x)>9.99?(x>0?'>+999%':'<−999%'):(x*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  const anaSub=(v,p,base)=>{if(ana==='av')return Math.abs(v)>=500&&base>=500?`<span class="dv" style="color:var(--ink-3)">${pc(v/base)}</span>`:'';if(ana==='ah'&&Math.abs(p||0)>=500){return `<span class="dv" style="color:${v-p>=0?'var(--v3-in)':'var(--bad)'}">${pc((v-p)/Math.abs(p))}</span>`}return ''};
   const dv=(r,o)=>{if(!o)return '';const d=(Math.abs(r)-Math.abs(o))/Math.abs(o);const bom=r-o>=0;return `<span class="dv" style="color:${Math.abs(d)<.03?'var(--ink-3)':bom?'var(--v3-in)':'var(--bad)'}">${d>=0?'+':''}${pct(d)}</span>`};
-  let h=`<thead><tr><th>Grupo › Conta</th>${cols.map(m=>`<th>${m}/${String(D.a).slice(2)}</th>`).join('')}<th>Total</th></tr></thead><tbody>`;
+  let h=`<thead><tr><th>Grupo › Conta</th>${cols.map(m=>`<th>${m}/${String(D.a).slice(2)}</th>`).join('')}<th>Total</th>${ana==='ah'?`<th>Total ${D.a-1}</th>`:''}</tr></thead><tbody>`;
   L.forEach(r=>{
     if(r.tipo==='c'&&S.v3.fechados.has(r.g))return;
     const cls=r.tipo==='g'?'gr'+(S.v3.fechados.has(r.id)?' fech':''):r.tipo==='r'?'res':'';
     const lbl=r.tipo==='c'?`<span class="sub">${esc(r.nome)}</span>`:esc(r.nome);
-    let t=0,to=0;const tds=cols.map((_,m)=>{const v=r.vals[m];t+=v;
+    const pv=pAnt[r.tipo+':'+r.id];let t=0,to=0,tp=0,te=0;const tds=cols.map((_,m)=>{const v=r.vals[m];t+=v;
       if(comp){const o=r.orc[m];to+=o;return `<td class="${v<0?'neg':''}">${fmtK(v)}${r.tipo==='r'?`<span class="dv" style="color:var(--ink-3)">orç. ${fmtK(o)}</span>`:dv(v,o)}</td>`}
       if(vazioReal(m))return '<td></td>';
-      return `<td class="${projetado(D,visao,m)?'pj ':''}${v<0?'neg':r.tipo==='r'&&v>0?'pos':''}">${fmtK(v)}</td>`}).join('');
-    const tt=comp?`<td class="${t<0?'neg':''}"><b>${fmtK(t)}</b>${r.tipo==='r'?`<span class="dv" style="color:var(--ink-3)">orç. ${fmtK(to)}</span>`:dv(t,to)}</td>`:`<td class="${t<0?'neg':r.tipo==='r'&&t>0?'pos':''}"><b>${fmtK(t)}</b></td>`;
+      tp+=pv?pv[m]:0;te+=ent[m];
+      return `<td class="${projetado(D,visao,m)?'pj ':''}${v<0?'neg':r.tipo==='r'&&v>0?'pos':''}">${fmtK(v)}${anaSub(v,pv&&pv[m],ent[m])}</td>`}).join('');
+    const tt=comp?`<td class="${t<0?'neg':''}"><b>${fmtK(t)}</b>${r.tipo==='r'?`<span class="dv" style="color:var(--ink-3)">orç. ${fmtK(to)}</span>`:dv(t,to)}</td>`:`<td class="${t<0?'neg':r.tipo==='r'&&t>0?'pos':''}"><b>${fmtK(t)}</b>${anaSub(t,tp,te)}</td>`+(ana==='ah'?`<td>${pv?fmtK(tp):''}</td>`:'');
     h+=`<tr class="${cls}" ${r.tipo==='g'?`data-v3g="${r.id}" title="Abrir ou fechar as contas"`:''}><td>${lbl}</td>${tds}${tt}</tr>`});
   return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
 
@@ -254,14 +261,14 @@ async function vFluxoBI(Dpre){
   const titulo={orcado:'Orçado'+(D.nomes.length?' · '+D.nomes.join(', '):''),forecast:'Forecast: realizado'+(D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):'')+' + projeção'+(D.temFc?' do forecast':D.temOrc?' do orçamento':''),realizado:'Realizado'+(D.corte&&D.corte<12?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''),comparativo:'Realizado × Orçado, com desvio %'}[v];
   const seg=(nome,campo,ops)=>`<div><div class="v3-lbl">${nome}</div><div class="v3-seg" role="group" aria-label="${nome}">${ops.map(([k_,n])=>`<button type="button" aria-pressed="${S.v3[campo]===k_}" data-v3set="${campo}" data-val="${k_}">${n}</button>`).join('')}</div></div>`;
   return `<div class="v3">
-   <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${selVer}</div>${btnsExp('excel-bi')}</div>
+   <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${v==='comparativo'?'':seg('Análise','ana',[['','Valores'],['av','AV % mensal'],...(D.ant?[['ah','AH % vs '+(D.a-1)]]:[])])}${selVer}</div>${btnsExp('excel-bi')}</div>
    <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}</p>
    ${semOrcAviso(D)}
    ${cards(D)}
    <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · ${esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
      <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span><span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span></div></div>
      ${grafico(D,v,rg)}</div>
-   <div class="panel"><div class="v3-ph"><div><h2>Matriz · Grupo › Conta, mês a mês</h2><p class="hint" style="margin:2px 0 0">R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':''}</p></div>
+   <div class="panel"><div class="v3-ph"><div><h2>Matriz · Grupo › Conta, mês a mês</h2><p class="hint" style="margin:2px 0 0">R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
      <div class="v3-acts" data-nao-imprime><button class="btn ghost" type="button" data-v3="abrir-todos">Abrir tudo</button><button class="btn ghost" type="button" data-v3="fechar-todos">Fechar tudo</button></div></div>
      ${matriz(D,v,rg)}</div>
   </div>`}
