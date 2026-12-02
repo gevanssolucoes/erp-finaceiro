@@ -7,7 +7,7 @@ if(typeof S==='undefined'||typeof telaAuth!=='function')return;
 const qs=new URLSearchParams(location.search);
 if(qs.get('p')==='dados'||qs.get('p')==='gestor'){lsSet('gg_produto',qs.get('p'));history.replaceState(null,'',location.pathname+location.hash)}
 const portaDados=()=>lsGet('gg_produto')==='dados';
-const PERMITIDAS=new Set(['indicadores','fluxo-dados','dre-dados','fluxo-saldos','perguntas','caixa','depara','usuarios','conexoes','cadastros']);
+const PERMITIDAS=new Set(['indicadores','fluxo-dados','dre-dados','fluxo-saldos','dono','perguntas','caixa','depara','usuarios','conexoes','cadastros']);
 const NOME_DADOS='Gevans Dados';
 
 // ---------- tela de login com a marca do produto
@@ -33,7 +33,7 @@ function aplicarProduto(escolha){
   APP_NOME=S.modoDados?NOME_DADOS:NOME_GESTOR;if(S.modoDados){document.title=NOME_DADOS;const n=document.getElementById('brandNome');if(n)n.textContent=NOME_DADOS}}
 window.aplicarProduto=aplicarProduto;
 carregarCadastros=async function(){await cc.apply(this,arguments);S.todasEmp=S.empresas.slice();aplicarProduto(lsGet('gg_emp'))};
-const pv=podeVer;podeVer=function(r){if(S.modoDados&&!PERMITIDAS.has(r))return false;if(!S.modoDados&&(r==='fluxo-dados'||r==='dre-dados'||r==='fluxo-saldos'))return false;return pv(r)};
+const pv=podeVer;podeVer=function(r){if(S.modoDados&&!PERMITIDAS.has(r))return false;if(!S.modoDados&&(r==='fluxo-dados'||r==='dre-dados'||r==='fluxo-saldos'||r==='dono'))return false;return pv(r)};
 const ro=rota;rota=function(){if(!S.modoDados)return ro();const h=location.hash.slice(1);
   if(h==='fluxo-bi'||h==='fluxo'){history.replaceState(null,'','#fluxo-dados');return 'fluxo-dados'}if(h==='dre'){history.replaceState(null,'','#dre-dados');return 'dre-dados'}
   if(h==='gestao'){S.indic=S.indic||{};S.indic.tab=h;history.replaceState(null,'','#indicadores');return 'indicadores'}

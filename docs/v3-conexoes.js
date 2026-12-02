@@ -201,6 +201,7 @@ async function vIndicadores(forcado){
 // ---------- regras da DRE (competência dos fatos): receita = faturamento; custo = CMV; empréstimo só os juros;
 // compra de mercadoria e de imobilizado não são despesa (o custo entra pelo CMV, o bem pelo ativo)
 const RX_FORA=/amortiza|principal|empr[eé]stimo|financiamento|compra (de )?ativo|imobilizado|transfer[eê]ncia entre|aplica[cç][aã]o financeira|resgate de aplica/i,RX_COMPRA=/compra de mercadoria/i;
+window.regrasDRE=rows=>regrasDRE(rows);
 function regrasDRE(rows){const nome=r=>r.c.nome||'',mes=r=>String(r.comp||'').slice(0,7);
   // faturamento e CMV podem começar no meio da série (ex.: ERP novo): a troca vale só nos meses em que eles existem
   const mFat=new Set(),mCMV=new Set();rows.forEach(r=>{const c=r.c.codigo||'';if(/^FAT/i.test(c))mFat.add(r.tipo+mes(r));if(/^CMV/i.test(c))mCMV.add(r.tipo+mes(r))});
