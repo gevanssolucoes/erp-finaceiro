@@ -111,6 +111,8 @@ function normalizar(t,m){const out=[],erros={semConta:0,semData:0,semValor:0,sem
 // linhas gravadas (dados_linhas) → mesmo formato
 // o plano de contas da empresa (Cadastros) manda no nome e no grupo da DRE: a conta é achada pelo código
 function doPlano(l){if(!l.conta_codigo||typeof S==='undefined'||!S.contas)return null;return S.contas.find(c=>c.empresa_id===l.empresa_id&&c.codigo===l.conta_codigo)||null}
+// faturamento (FAT…) e CMV (CMV…) importados do sistema da empresa são só de competência: entram na DRE, nunca no caixa
+const soDRE=c=>/^(FAT|CMV)/i.test(c||'');
 function deLinhasSalvas(ls){const contas={};const rows=ls.map(l=>{const id=(l.conta_codigo?l.conta_codigo+' ':'')+l.conta_nome;
   if(!contas[id]){const p=doPlano(l);const g=p?.grupo_dre||l.grupo_dre||(+l.valor>=0?'receita_bruta':'despesas_operacionais');contas[id]={id,codigo:l.conta_codigo||'',nome:p?.nome||l.conta_nome,grupo_dre:g,tipo:ehReceita(g)?'receita':'despesa'}}
   return {tipo:l.tipo,c:contas[id],comp:l.competencia,pag:l.data_caixa,v:+l.valor,emp:l.unidade||''}});return {rows,contas}}
@@ -123,7 +125,7 @@ function montarD(rows,ano,{prem,emp,textoSemOrc}={}){
   const add=(M,c,m,v)=>{if(m<0||m>11||!v)return;const id=k(c);(M[id]=M[id]||zeros())[m]+=v};
   const RC={},RX={},AX={},OC={},OX={};let ultReal=-1,temOrc=false;
   const noAno=d=>d&&d.startsWith(String(ano));const mes=d=>+d.slice(5,7)-1;
-  rows.filter(r=>!emp||r.emp===emp).forEach(r=>{const caixa=r.pag?[{data:r.pag,valor:r.v}]:caixaDe(prem,r.c,r.comp,r.v);
+  rows.filter(r=>!emp||r.emp===emp).forEach(r=>{const caixa=soDRE(r.c.codigo)?[]:r.pag?[{data:r.pag,valor:r.v}]:caixaDe(prem,r.c,r.comp,r.v);
     if(r.tipo==='realizado'){if(noAno(r.comp)){add(RC,r.c,mes(r.comp),r.v);ultReal=Math.max(ultReal,mes(r.comp))}caixa.forEach(x=>{if(noAno(x.data))add(RX,r.c,mes(x.data),x.valor)})}
     else{if(noAno(r.comp)){add(OC,r.c,mes(r.comp),r.v);temOrc=true}caixa.forEach(x=>{if(noAno(x.data))add(OX,r.c,mes(x.data),x.valor)})}});
   const corte=ultReal+1;
@@ -137,4 +139,4 @@ function anoPadrao(rows,hoje){const cont={};rows.filter(r=>r.tipo==='realizado')
   return anos.length?Math.max(...anos):(rows[0]?+rows[0].comp.slice(0,4):+String(hoje).slice(0,4))}
 
 return {CAMPOS,GRUPOS,MESES,norm,data,valor,grupoDe,detectar,cabLinhas,tabelasDoLivro,tabelaDeObjetos,tabelaDeTexto,tabelaDoPDF,lerArquivo,
-  lerPremissas,caixaDe,normalizar,deLinhasSalvas,paraGravar,montarD,anoPadrao}})();
+  lerPremissas,caixaDe,normalizar,soDRE,deLinhasSalvas,paraGravar,montarD,anoPadrao}})();

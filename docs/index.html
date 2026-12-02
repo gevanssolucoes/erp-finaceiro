@@ -525,7 +525,11 @@ function traduz(err){
   if(/Failed to fetch|NetworkError/i.test(m))return 'Sem conexão com o servidor. Verifique a internet.';
   return m||'Erro inesperado.';
 }
-async function todos(fabrica){let out=[],de=0;for(;;){const {data,error}=await fabrica().range(de,de+999);if(error)throw error;out=out.concat(data);if(data.length<1000)break;de+=1000}return out}
+// lê todas as linhas em páginas de 1000; depois da primeira, busca 8 páginas por vez em paralelo (bases grandes abrem bem mais rápido)
+async function todos(fabrica){const pg=async de=>{const {data,error}=await fabrica().range(de,de+999);if(error)throw error;return data};
+  let out=await pg(0);if(out.length<1000)return out;
+  for(let de=1000;;de+=8000){const ps=await Promise.all([...Array(8)].map((_,i)=>pg(de+i*1000)));let fim=false;
+    for(const d of ps){if(fim)break;out=out.concat(d);if(d.length<1000)fim=true}if(fim)return out}}
 async function chamarAdmin(body){
   const {data,error}=await sb.functions.invoke('usuarios-admin',{body});
   if(error){let msg=error.message;try{const j=await error.context.json();msg=j.erro||msg}catch(_){}throw new Error(msg)}
