@@ -17,6 +17,8 @@ const dia=v=>{if(v==null||v==='')return null;if(v instanceof Date)return v.getFu
   if(typeof v==='number'){const d=new Date(Date.UTC(1899,11,30)+Math.round(v)*864e5);return d.getUTCFullYear()+'-'+z2(d.getUTCMonth()+1)+'-'+z2(d.getUTCDate())}
   const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})/)||String(v).match(/^(\d{2})\/(\d{2})\/(\d{4})/);if(!m)return null;return m[1].length===4?`${m[1]}-${m[2]}-${m[3]}`:`${m[3]}-${m[2]}-${m[1]}`};
 const K=(b,c)=>S_(b)+'|'+S_(c);
+// "código - descrição" para os filtros (Serviço, Insumo, Item)
+const cd=(c,d)=>{c=c==null?'':String(c).trim();d=d==null?'':String(d).trim();return c&&d?(d.startsWith(c+' ')?d:c+' - '+d):c||d};
 const nz=t=>String(t||'').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,14);
 const nrm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const mais=cnt=>{let b=null,n=-Infinity;for(const [k,v] of cnt)if(v>n){n=v;b=k}return b};
@@ -65,13 +67,13 @@ function montar(T,ant,opt={}){const R=referencia(ant,opt.chaves);
   // ---------- Recebimentos: agrupados por empresa/obra/produto/tipo/conta/mês
   const ag=new Map();
   for(const r of T.receb){const e=cod(r.Empresa),t=S_(r['Tipo de Parcela']??'').trim(),dt=dia(r['Mês da Conciliação']),cv=(dia(r['Mês do Vencimento'])||dia(r['Mês da Venda'])||'').slice(0,7),k=[e,S_(r.Obra),S_(r.Produto),t,K(r.Banco,r.Conta),dt,cv].join('\u0001');let a=ag.get(k);
-    if(!a){a={data:dt,comp:cv,conta:K(r.Banco,r.Conta),valor:0,grupo:'Receitas',categoria:'Recebimento de clientes · '+t.split(' - ').pop(),centro:r.Obra,origem:'Receitas',desc:r.Produto,juros:0,correcao:0,tipo:t.split(' - ')[0].trim(),n:0,...base(e,r.Obra)};
+    if(!a){a={data:dt,comp:cv,produto:r.Produto,conta:K(r.Banco,r.Conta),valor:0,grupo:'Receitas',categoria:'Recebimento de clientes · '+t.split(' - ').pop(),centro:r.Obra,origem:'Receitas',desc:r.Produto,juros:0,correcao:0,tipo:t.split(' - ')[0].trim(),n:0,...base(e,r.Obra)};
       a.regional=r.Regional||a.regional;a.cidade=r.Cidade||a.cidade;ag.set(k,a)}
     a.valor+=num(r['Valor da Parcela']);a.juros+=num(r['Valor de Juros e Multa de Atraso']);a.correcao+=num(r['Valor da Correção']);a.n++}
   M.push(...ag.values());
   // ---------- Contas pagas
   for(const r of T.pagos){const e=cod(r.Empresa);const m={data:dia(r['Data Pagamento']),comp:(dia(r['Data Verba'])||'').slice(0,7),conta:K(r.Banco_des,r.ContaCorr_Des),valor:-num(r['Total Líquido']),grupo:'Pagamentos',categoria:r.DescCompPl_Des,insumo:r.DescInsPl_Des,centro:r.Obra,origem:'Contas Pagas',desc:r.DescForn_Des,
-    chave:`${e}-${cod(r.Obra)}-${cod(r.Produto)}-${S_(r.CompPl_Des)}-${S_(r.InsumoPl_Des)}`,produto:r.Produto,si:S_(r.CompPl_Des)+'|'+S_(r.InsumoPl_Des),...base(e,r.Obra)};
+    chave:`${e}-${cod(r.Obra)}-${cod(r.Produto)}-${S_(r.CompPl_Des)}-${S_(r.InsumoPl_Des)}`,produto:r.Produto,servico:cd(r.CompPl_Des,r.DescCompPl_Des),insumoCD:cd(r.InsumoPl_Des,r.DescInsPl_Des),item:cd(r.ItemProc_Des,r.DescItemProc_Des),si:S_(r.CompPl_Des)+'|'+S_(r.InsumoPl_Des),...base(e,r.Obra)};
     m.regional=r.Regional||m.regional;m.cidade=r.Cidade||m.cidade;M.push(m)}
   // ---------- Transferências (só o mês): mesma empresa = entre contas; outra empresa = aporte/distribuição
   for(const t of T.transf){const dt=dia(t.Data_tb);if(!dt||dt.slice(0,7)!==PER)continue;
@@ -146,8 +148,11 @@ function montar(T,ant,opt={}){const R=referencia(ant,opt.chaves);
   // ---------- competência (para o Fluxo – análise e o Fluxo e saldos do grupo): por empresa, regional, conta do fluxo, dia do caixa e mês de competência
   // vínculo PL: receitas pelo Mês do Vencimento da parcela; pagamentos pela Data Verba; tarifas pelo MesPL; o resto (aportes, Taxa ADM) fica no próprio mês do caixa. Transferência entre contas não entra.
   const cpm=new Map();for(const m of M){if(m.grupo==='Transferências entre contas'||!/^[12]\./.test(m.fluxo_conta||''))continue;
-    const kk=[nomeE(m.empresa),m.regional||'Sem regional',m.fluxo_conta,m.fluxo_descricao||'',m.data,m.comp||m.data.slice(0,7)].join('\u0001');cpm.set(kk,(cpm.get(kk)||0)+m.valor)}
-  const CMP=tab([...cpm].map(([kk,v])=>{const [empresa,regional,conta,descricao,caixa,comp]=kk.split('\u0001');return {empresa,regional,conta,descricao,caixa,comp,v:r2(v)}}).filter(x=>Math.abs(x.v)>0.004),['empresa','regional','conta','descricao','caixa','comp','v'],new Set(['v']));
+    const ob=['Receitas','Pagamentos','Taxa ADM'].includes(m.grupo)?s0(m.centro):m.origem==='Tarifas'?obraTar(m):'';
+    const kk=[nomeE(m.empresa),m.regional||'Sem regional',m.cidade||'',ob==='None'?'':ob,s0(m.produto),m.servico||'',m.insumoCD||'',m.item||'',m.fluxo_conta,m.fluxo_descricao||'',m.data,m.comp||m.data.slice(0,7)].join('\u0001');cpm.set(kk,(cpm.get(kk)||0)+m.valor)}
+  // + filtros do Fluxo – análise: cidade, obra, produto, serviço, insumo e item (código - descrição)
+  const CC=['empresa','regional','cidade','obra','produto','servico','insumo','item','conta','descricao','caixa','comp'];
+  const CMP=tab([...cpm].map(([kk,v])=>{const p=kk.split('\u0001'),o={v:r2(v)};CC.forEach((c,i)=>o[c]=p[i]);return o}).filter(x=>Math.abs(x.v)>0.004),[...CC,'v'],new Set(['v']));
   // ---------- conciliação por conta
   const ext=new Map(),bas=new Map();X.forEach((x,i)=>{if(rep.has(i))return;const a=ext.get(x.conta)||[0,0];a[x.valor>0?0:1]+=Math.abs(x.valor);ext.set(x.conta,a)});
   for(const m of M){if(m.conta==='calculado')continue;const a=bas.get(m.conta)||[0,0];a[m.valor>0?0:1]+=Math.abs(m.valor);bas.set(m.conta,a)}
