@@ -2,7 +2,7 @@
 // Quando a empresa do app é um grupo, as telas de fluxo (Fluxo e saldos e Fluxo de caixa – análise) leem o fluxo de TODAS as empresas do grupo
 // direto do painel (FLUXO V07: realizado e orçado por empresa, regional e conta), e não só da base que foi subida em Conexões de dados.
 //  · meses até o último fechado do FLUXO: realizado mês a mês (data de caixa = dia 1 do mês; competência = o próprio mês, o FLUXO não traz a venda)
-//  · meses com "Subir planilha do mês": realizado de cada movimento, com a data do pagamento e a competência (Mês da Venda / Data Verba)
+//  · meses com "Subir planilha do mês": realizado de cada movimento, com a data do pagamento e a competência (vencimento da parcela /  Data Verba)
 // Devolve linhas no mesmo formato de dados_linhas (mais "regional"), para as telas usarem do mesmo jeito.
 (()=>{
 if(typeof S==='undefined')return;

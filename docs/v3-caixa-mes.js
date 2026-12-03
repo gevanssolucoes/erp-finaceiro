@@ -64,7 +64,7 @@ function montar(T,ant,opt={}){const R=referencia(ant,opt.chaves);
   const M=[];
   // ---------- Recebimentos: agrupados por empresa/obra/produto/tipo/conta/mês
   const ag=new Map();
-  for(const r of T.receb){const e=cod(r.Empresa),t=S_(r['Tipo de Parcela']??'').trim(),dt=dia(r['Mês da Conciliação']),cv=(dia(r['Mês da Venda'])||'').slice(0,7),k=[e,S_(r.Obra),S_(r.Produto),t,K(r.Banco,r.Conta),dt,cv].join('\u0001');let a=ag.get(k);
+  for(const r of T.receb){const e=cod(r.Empresa),t=S_(r['Tipo de Parcela']??'').trim(),dt=dia(r['Mês da Conciliação']),cv=(dia(r['Mês do Vencimento'])||dia(r['Mês da Venda'])||'').slice(0,7),k=[e,S_(r.Obra),S_(r.Produto),t,K(r.Banco,r.Conta),dt,cv].join('\u0001');let a=ag.get(k);
     if(!a){a={data:dt,comp:cv,conta:K(r.Banco,r.Conta),valor:0,grupo:'Receitas',categoria:'Recebimento de clientes · '+t.split(' - ').pop(),centro:r.Obra,origem:'Receitas',desc:r.Produto,juros:0,correcao:0,tipo:t.split(' - ')[0].trim(),n:0,...base(e,r.Obra)};
       a.regional=r.Regional||a.regional;a.cidade=r.Cidade||a.cidade;ag.set(k,a)}
     a.valor+=num(r['Valor da Parcela']);a.juros+=num(r['Valor de Juros e Multa de Atraso']);a.correcao+=num(r['Valor da Correção']);a.n++}
@@ -84,7 +84,7 @@ function montar(T,ant,opt={}){const R=referencia(ant,opt.chaves);
   const catTar=(h,ent)=>{const u=h.toUpperCase();if(u.includes('APLIC')||u.includes('RENDIMENTO'))return ent?'Receitas sobre aplicação':'Impostos sobre aplicação';if(u.includes('IOF')||u.includes('IMPOSTO'))return 'Impostos sobre aplicação';
     if(u.includes('TARIFA')||u.startsWith('TAR')||u.includes('TAR/')||u.startsWith('DEB TARIFA')||u.startsWith('COB '))return 'Tarifas bancárias';return 'Outros ajustes bancários'};
   for(const t of T.tarifas){const e=S_(t.Empresa_es),ent=t.EntSai_es===0||t.EntSai_es==='0',h=String(t.HistLanc_es||'').split(/\s+/).filter(Boolean).join(' ');
-    M.push({data:dia(t.Data_es),conta:K(t.Banco_es,t.Conta_es),valor:(ent?1:-1)*num(t.Valor_es),grupo:'Tarifas e ajustes bancários',categoria:catTar(h,ent),centro:t.Obra_es,origem:'Tarifas',desc:h,...base(e,t.Obra_es)})}
+    M.push({data:dia(t.Data_es),comp:(dia(t.MesPL_es)||'').slice(0,7),conta:K(t.Banco_es,t.Conta_es),valor:(ent?1:-1)*num(t.Valor_es),grupo:'Tarifas e ajustes bancários',categoria:catTar(h,ent),centro:t.Obra_es,origem:'Tarifas',desc:h,...base(e,t.Obra_es)})}
   // ---------- Taxa ADM 4%
   const recObra=new Map();for(const m of M)if(m.origem==='Receitas'){const k=[m.empresa,S_(m.centro),m.regional,m.cidade].join('\u0001');const x=recObra.get(k)||{e:m.empresa,o:m.centro,rg:m.regional,cd:m.cidade,v:0};x.v+=m.valor;recObra.set(k,x)}
   const isento=r=>{const u=String(r||'').toUpperCase();return u.startsWith('MATRIZ')||u.includes('INDEPENDENTE')};let totAdm=0;
@@ -144,7 +144,7 @@ function montar(T,ant,opt={}){const R=referencia(ant,opt.chaves);
     return {cols,dic:ds,rows:rows.map(r=>cols.map(c=>{let v=r[c];if(!(c in ds))return v;v=v==null?'':v;let j=ix[c].get(v);if(j==null){j=ds[c].length;ds[c].push(v);ix[c].set(v,j)}return j}))}};
   const MOV=tab(mov,Object.keys(mov[0]),new Set(['valor','juros_multa','correcao','qtd']));
   // ---------- competência (para o Fluxo – análise e o Fluxo e saldos do grupo): por empresa, regional, conta do fluxo, dia do caixa e mês de competência
-  // receitas: Mês da Venda; pagamentos: Data Verba; o resto (tarifas, aportes, Taxa ADM) fica no próprio mês do caixa. Transferência entre contas não entra.
+  // vínculo PL: receitas pelo Mês do Vencimento da parcela; pagamentos pela Data Verba; tarifas pelo MesPL; o resto (aportes, Taxa ADM) fica no próprio mês do caixa. Transferência entre contas não entra.
   const cpm=new Map();for(const m of M){if(m.grupo==='Transferências entre contas'||!/^[12]\./.test(m.fluxo_conta||''))continue;
     const kk=[nomeE(m.empresa),m.regional||'Sem regional',m.fluxo_conta,m.fluxo_descricao||'',m.data,m.comp||m.data.slice(0,7)].join('\u0001');cpm.set(kk,(cpm.get(kk)||0)+m.valor)}
   const CMP=tab([...cpm].map(([kk,v])=>{const [empresa,regional,conta,descricao,caixa,comp]=kk.split('\u0001');return {empresa,regional,conta,descricao,caixa,comp,v:r2(v)}}).filter(x=>Math.abs(x.v)>0.004),['empresa','regional','conta','descricao','caixa','comp','v'],new Set(['v']));

@@ -229,6 +229,24 @@ function matriz(D,visao,regime){
     h+=`<tr class="${cls}" ${r.tipo==='g'?`data-v3g="${r.id}" title="Abrir ou fechar as contas"`:''}><td>${lbl}</td>${tds}${so1?'':tt}</tr>`});
   return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
 
+// ---------- Competência de um mês de caixa: o que foi pago/recebido no mês filtrado, aberto pelo mês do vínculo PL
+// (receita: vencimento da parcela; pagamento: data da verba). Colunas: anos anteriores agrupados, meses do ano e o ano seguinte.
+function matrizComp(D){const a=D.a,rs=D.compRows||[];
+  const bk=c=>{const y=+String(c).slice(0,4),m=+String(c).slice(5,7);
+    if(y<a-1)return {k:'0',t:'até '+(a-2)};if(y===a-1)return {k:'1',t:String(a-1)};
+    if(y===a)return {k:'2'+String(m).padStart(2,'0'),t:String(m).padStart(2,'0')+'/'+String(a).slice(2)};return {k:'3'+y,t:String(y)}};
+  const cols=new Map();for(let m=1;m<=D.mesF+1;m++){const b=bk(a+'-'+String(m).padStart(2,'0'));cols.set(b.k,b.t)}
+  const G={};for(const r of rs){const b=bk(r.comp);cols.set(b.k,b.t);const g=r.c.grupo_dre||'_',c=r.c.nome;
+    const o=(G[g]=G[g]||{});(o[c]=o[c]||{})[b.k]=(o[c][b.k]||0)+r.v}
+  const ks=[...cols.keys()].sort();const sm=o=>ks.reduce((x,k)=>x+(o[k]||0),0);
+  const td=(o,b)=>ks.map(k=>{const v=o[k]||0;return `<td class="${v<0?'neg':''}">${b?'<b>':''}${fmtK(v)}${b?'</b>':''}</td>`}).join('')+`<td class="${sm(o)<0?'neg':''}"><b>${fmtK(sm(o))}</b></td>`;
+  const tot={};let h=`<thead><tr><th>Grupo › Conta</th>${ks.map(k=>`<th>${cols.get(k)}</th>`).join('')}<th>Total</th></tr></thead><tbody>`;
+  Object.keys(G).sort((x,y)=>ordemG(x)-ordemG(y)).forEach(g=>{const tg={};Object.values(G[g]).forEach(o=>ks.forEach(k=>{tg[k]=(tg[k]||0)+(o[k]||0);tot[k]=(tot[k]||0)+(o[k]||0)}));
+    h+=`<tr class="gr${S.v3.fechados.has(g)?' fech':''}" data-v3g="${g}" title="Abrir ou fechar as contas"><td>${esc(nomeGrupo(g))}</td>${td(tg)}</tr>`;
+    if(!S.v3.fechados.has(g))Object.keys(G[g]).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true})).forEach(c=>{h+=`<tr><td><span class="sub">${esc(c)}</span></td>${td(G[g][c])}</tr>`})});
+  h+=`<tr class="res"><td>RESULTADO DO MÊS</td>${td(tot,1)}</tr>`;
+  return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
+
 // ---------- Excel com números de verdade (uma aba por visão escolhida, mais a capa)
 function excelBI(D){
   if(typeof XLSX==='undefined')return toast('Não consegui carregar o gerador de Excel. Recarregue a página.');
@@ -270,9 +288,9 @@ async function vFluxoBI(Dpre){
    <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · ${esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
      <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span><span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span></div></div>
      ${grafico(D,v,rg)}</div>
-   <div class="panel"><div class="v3-ph"><div><h2>Matriz · Grupo › Conta, mês a mês</h2><p class="hint" style="margin:2px 0 0">R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
+   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Matriz · pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por competência`:'Matriz · Grupo › Conta, mês a mês'}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'colunas = mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba) · ':''}R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
      <div class="v3-acts" data-nao-imprime><button class="btn ghost" type="button" data-v3="abrir-todos">Abrir tudo</button><button class="btn ghost" type="button" data-v3="fechar-todos">Fechar tudo</button></div></div>
-     ${matriz(D,v,rg)}</div>
+     ${D.compRows?matrizComp(D):matriz(D,v,rg)}</div>
   </div>`}
 
 // ---------- tela: Painel geral (gerencial e operacional)
