@@ -267,7 +267,7 @@ function excelBI(D){
   if(typeof XLSX==='undefined')return toast('Não consegui carregar o gerador de Excel. Recarregue a página.');
   const v=S.v3.visao,rg=S.v3.regime,wb=XLSX.utils.book_new();
   const nomeV={orcado:'Orçado',forecast:'Forecast',realizado:'Realizado',comparativo:'Orçado x Realizado'}[v];
-  const capa=XLSX.utils.aoa_to_sheet([[APP_NOME+' · Fluxo de caixa BI'],[],['Empresas',escopo()],['Ano',D.a],['Visão',nomeV],['Regime',rg==='caixa'?'Caixa':'Competência'],['Orçamento usado',D.nomes.join(', ')||'nenhum'],['Realizado até',D.corte?MESES[D.corte-1]+'/'+D.a:'—'],['Emitido em',new Date().toLocaleString('pt-BR')],['Por',S.perfil?.nome||S.user?.email||'']]);
+  const capa=XLSX.utils.aoa_to_sheet([[APP_NOME+' · Fluxo de caixa BI'],[],['Empresas',escopo()],...(D.filtroTxt?[['Filtros',D.filtroTxt]]:[]),['Ano',D.a],['Visão',nomeV],['Regime',rg==='caixa'?'Caixa':'Competência'],['Orçamento usado',D.nomes.join(', ')||'nenhum'],['Realizado até',D.corte?MESES[D.corte-1]+'/'+D.a:'—'],['Emitido em',new Date().toLocaleString('pt-BR')],['Por',S.perfil?.nome||S.user?.email||'']]);
   capa['!cols']=[{wch:20},{wch:60}];XLSX.utils.book_append_sheet(wb,capa,'Capa');
   const aba=(vis,nome)=>{const L=linhasMatriz(D,vis,rg);const rows=[['Grupo','Conta',...MESES.map(m=>m+'/'+D.a),'Total']];
     L.forEach(r=>rows.push([r.tipo==='c'?nomeGrupo(r.g):r.nome,r.tipo==='c'?r.nome:'',...r.vals.map(x=>Math.round(x*100)/100),Math.round(sum(r.vals)*100)/100]));
@@ -286,6 +286,14 @@ const btnsExp=(excel)=>`<div class="v3-acts" data-nao-imprime><button class="btn
 const NOME_V={orcado:'Orçado',forecast:'Forecast',realizado:'Realizado',comparativo:'Orçado × Realizado'};
 const semOrcAviso=D=>!D.temOrc&&D.textoSemOrc?`<div class="effect" style="margin:0">${esc(D.textoSemOrc)}</div>`:D.temOrc?(D.parcial?`<div class="effect" style="margin:0">Só ${esc(D.parcial.join(', '))} ${D.parcial.length>1?'têm':'tem'} orçamento de ${D.a}. Nas comparações com o orçado, o realizado considera só ${D.parcial.length>1?'essas empresas':'essa empresa'}.</div>`:''):`<div class="effect" style="margin:0">Ainda não há orçamento de ${D.a} para ${esc(escopo())}. As visões Orçado e Orçado × Realizado ficam vazias e o Forecast usa só o realizado e o que já está lançado. <a href="#orcamento">Criar orçamento</a></div>`;
 
+// ---------- avisos do mês filtrado (fluxo do grupo): mês sem realizado, mês só com o FLUXO, filtros sem dados
+function avisoMes(D,rg){const g=D.grupo;if(!g)return '';const mm=m=>MESES[m]+'/'+String(D.a).slice(2);const box=t=>`<div class="effect" style="margin:0">${t}</div>`;
+  if(D.semDados)return box('Nenhum valor com esses filtros. Troque ou limpe os filtros acima.');
+  if(D.mesF==null)return '';const km=D.a+'-'+String(D.mesF+1).padStart(2,'0'),daPlanilha=g.mesesMov.includes(km);
+  if(D.semRealMes)return box(`<b>${mm(D.mesF)} ainda não tem realizado.</b> O FLUXO vai até ${g.mesReal?mm(g.mesReal-1):'—'} e a planilha de ${mm(D.mesF)} ainda não foi subida. Para ver o pago e recebido ${rg==='competencia'?'por competência ':''}suba a planilha em <a href="#caixa">Caixa e auditoria › Subir planilha do mês</a>.${S.v3.visao==='realizado'?'':' Abaixo, o orçado e a projeção do mês.'}`);
+  if(rg==='competencia'&&D.compRows&&!daPlanilha)return box(`${mm(D.mesF)} veio do FLUXO (total do mês, sem o vínculo PL): tudo aparece na competência do próprio mês. Para separar pelo vencimento da parcela e pela data da verba, suba a planilha de ${mm(D.mesF)} em <a href="#caixa">Caixa e auditoria</a>.`);
+  return ''}
+
 // ---------- tela: Fluxo de caixa BI
 let ultimoD=null;
 async function vFluxoBI(Dpre){
@@ -297,8 +305,8 @@ async function vFluxoBI(Dpre){
   const seg=(nome,campo,ops)=>`<div><div class="v3-lbl">${nome}</div><div class="v3-seg" role="group" aria-label="${nome}">${ops.map(([k_,n])=>`<button type="button" aria-pressed="${S.v3[campo]===k_}" data-v3set="${campo}" data-val="${k_}">${n}</button>`).join('')}</div></div>`;
   return `<div class="v3">${Dpre?(S.modoDados?ponteFluxo('#fluxo-saldos','Ver o fluxo diário e os saldos →'):''):ponteFluxo('#fluxo','Ver o fluxo diário: bancos, pago e em aberto →')}
    <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${v==='comparativo'?'':seg('Análise','ana',[['','Valores'],['av','AV % mensal'],...(D.ant?[['ah','AH % vs '+(D.a-1)]]:[])])}${selVer}</div>${btnsExp('excel-bi')}</div>
-   <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}</p>
-   ${semOrcAviso(D)}
+   <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}${D.filtroTxt?' · Filtros: '+esc(D.filtroTxt):''}</p>
+   ${avisoMes(D,rg)}${semOrcAviso(D)}
    ${cards(D)}
    <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por mês de competência`:'Fluxo mês a mês · '+esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'barras = recebido e pago no mês, separados pelo mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba)':rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
      <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span>${D.compRows?'':`<span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span>`}</div></div>

@@ -1,0 +1,56 @@
+// Teste do Fluxo de caixa – análise do grupo: competência do mês filtrado e filtros estilo Power BI
+// Uso: FIX=<fixture.json com {resumo:{forecast,competencia}}> node tests/teste_filtros.js <pasta-das-capturas>
+const fs=require('fs');const path=require('path');
+const src=fs.readFileSync(path.join(__dirname,'teste_app.js'),'utf8');
+const base=src.slice(0,src.indexOf('\n(async()=>{'));
+const XLSX_NODE=require(path.join(__dirname,'../docs/vendor/xlsx.full.min.js'));
+const FX=JSON.parse(fs.readFileSync(process.env.FIX,'utf8'));
+eval(base+`
+;(async()=>{
+  perfis[0].master=false;
+  Object.assign(DB,{dados_bases:[],dados_linhas:[],acessos_dados:[],dados_paineis:[],dados_depara:[],premissas_recebimento:[],atividades:[],atividades_registros:[]});
+  empresas.forEach(e=>e.produto='dados');const e0=empresas[0].id;
+  const H={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
+  const resp=[{periodo:'2026-11',fc:FX.resumo.forecast,cp:FX.resumo.competencia,gr:true},{periodo:'2026-10',fc:FX.resumo.forecast,cp:null,gr:true}];
+  const b=await chromium.launch();const errs=[];
+  for(const [vp,nome] of [[{width:1440,height:900},'desk'],[{width:390,height:844},'cel']]){
+    const ctx=await b.newContext({viewport:vp,deviceScaleFactor:nome==='cel'?2:1.5,acceptDownloads:true});const pg=await ctx.newPage();
+    pg.on('pageerror',e=>errs.push(nome+': '+e.message));pg.on('console',m=>{if(m.type()==='error'&&!/fonts.googleapis|ERR_/.test(m.text()))errs.push(nome+' console: '+m.text())});
+    await pg.route('https://vovomhtwqfnlidqlmycu.supabase.co/**',rotear);await pg.route('https://fonts.googleapis.com/**',r=>r.abort());
+    await pg.route('**/rest/v1/rpc/meu_acesso_suspenso',r=>r.fulfill({status:200,contentType:'application/json',headers:H,body:'null'}));
+    await pg.route('**/rest/v1/dados_paineis?*',r=>{const u=new URL(r.request().url());if((u.searchParams.get('select')||'').includes('fc:')&&u.searchParams.get('empresa_id')==='eq.'+e0)return r.fulfill({status:200,contentType:'application/json',headers:H,body:JSON.stringify(resp)});return r.fallback()});
+    await pg.goto('http://localhost:8765/?p=dados');await pg.waitForTimeout(500);
+    await pg.fill('#aEmail','evaldoalves561@gmail.com');await pg.fill('#aSenha','x12345678');await pg.click('form[data-form=login] button');await pg.waitForTimeout(2000);
+    const en=await pg.$('[data-entra="*"]');if(en){await en.click();await pg.waitForTimeout(800)}
+    await pg.evaluate(()=>location.hash='fluxo-dados');await pg.waitForTimeout(1200);
+    if(await pg.$('#indEmp')){await pg.selectOption('#indEmp',e0);await pg.waitForTimeout(1500)}
+    const shot=async n=>{await pg.waitForTimeout(500);const ov=await pg.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(ov>0)errs.push(nome+' '+n+': rolagem lateral '+ov+'px');await pg.screenshot({path:OUT+'/'+nome+'-'+n+'.png',fullPage:n!=='popup'})};
+    const sl=await pg.$$eval('.fl-b',x=>x.map(b=>b.dataset.fl));if(sl.join()!=='regional,unidade,cidade,obra,produto,servico,insumo,item')errs.push('filtros: '+sl);
+    await shot('1-inicio');
+    // competência de nov/26
+    await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await pg.selectOption('#indMes','10');await pg.waitForTimeout(1500);
+    const t1=await pg.textContent('#view');if(!/Pago e recebido em nov\\/26/.test(t1))errs.push('competência nov sem título');
+    const nb=await pg.$$eval('.v3-chart rect',x=>x.length);if(nb<4)errs.push('gráfico da competência vazio ('+nb+')');
+    await shot('2-competencia-nov');
+    // filtro Regional com pesquisa e dois selecionados
+    await pg.click('[data-fl=regional]');await pg.waitForTimeout(300);await pg.fill('.fl-q','norte');await pg.waitForTimeout(200);
+    const nr=await pg.$$eval('.fl-list .fl-o',x=>x.length);if(nr<1)errs.push('pesquisa no filtro não achou');
+    await pg.click('.fl-all input');await pg.waitForTimeout(200);await shot('popup');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1500);
+    const lb=await pg.textContent('[data-fl=regional]');if(/Todos/.test(lb))errs.push('regional não aplicou: '+lb);
+    // obra (só da planilha), cruzado com a regional
+    await pg.click('[data-fl=obra]');await pg.waitForTimeout(300);const ob=await pg.$$eval('.fl-list .fl-o span',x=>x.slice(0,3).map(s=>s.textContent));
+    await pg.click('.fl-list .fl-o:nth-child(2) input');await pg.click('.fl-list .fl-o:nth-child(3) input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1500);
+    const imp=await pg.textContent('.v3-imp');if(!/Filtros: Regional/.test(imp)||!/Obra/.test(imp))errs.push('texto dos filtros: '+imp);
+    await shot('3-filtros-regional-obra');
+    if(nome==='desk'){const [dl]=await Promise.all([pg.waitForEvent('download',{timeout:8000}).catch(()=>null),pg.click('[data-v3=excel-bi]')]);
+      if(!dl)errs.push('Excel não baixou');else{const f=OUT+'/'+dl.suggestedFilename();await dl.saveAs(f);const wb=XLSX_NODE.read(fs.readFileSync(f));const capa=XLSX_NODE.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});if(!capa.some(r=>r[0]==='Filtros'))errs.push('Excel sem os filtros na capa')}}
+    // serviço com item
+    await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1500);
+    await pg.click('[data-fl=servico]');await pg.waitForTimeout(300);await pg.fill('.fl-q','folha');await pg.waitForTimeout(200);await pg.click('.fl-all input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1500);await shot('4-servico-folha');
+    await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1500);
+    // outubro (só FLUXO) e dezembro (sem realizado)
+    await pg.selectOption('#indMes','9');await pg.waitForTimeout(1500);if(!/veio do FLUXO/.test(await pg.textContent('#view')))errs.push('out sem aviso do FLUXO');await shot('5-competencia-out');
+    await pg.selectOption('#indMes','11');await pg.waitForTimeout(1500);if(!/ainda não tem realizado/.test(await pg.textContent('#view')))errs.push('dez sem aviso');await shot('6-competencia-dez');
+    await ctx.close()}
+  await b.close();srv.close();console.log('ERROS',errs.length?errs.join(' || '):'nenhum')})();
+`);

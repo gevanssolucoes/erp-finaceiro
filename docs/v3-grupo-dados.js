@@ -17,6 +17,9 @@ const GR=c=>{const p=String(c||'').slice(0,4);
 // "1.01 (+) RECEITA DE VENDAS" → "1.01 Receita de vendas"
 const nomeC=c=>{const m=String(c||'').match(/^(\d+\.\d+)\s*(?:\([+-]\)\s*)?(.*)$/);if(!m)return String(c||'Sem conta');const t=m[2].toLowerCase();return m[1]+' '+t.charAt(0).toUpperCase()+t.slice(1)};
 const cache={};
+// filtros estilo Power BI do Fluxo – análise. Regional e Empresa existem em tudo; os outros só nos meses da planilha do mês (o FLUXO não traz)
+const DIMS=[['regional','Regional'],['unidade','Empresa'],['cidade','Cidade'],['obra','Obra'],['produto','Produto'],['servico','Serviço'],['insumo','Insumo'],['item','Item']];
+const dims=x=>({cidade:x.cidade||'',obra:x.obra||'',produto:x.produto||'',servico:x.servico||'',insumo:x.insumo||'',item:x.item||''});
 const untab=t=>{if(!t||!t.rows)return [];const {cols,dic,rows}=t;return rows.map(r=>Object.fromEntries(cols.map((c,i)=>[c,dic&&dic[c]?dic[c][r[i]]:r[i]])))};
 async function linhas(emp){
   if(cache[emp]!==undefined)return cache[emp];
@@ -28,7 +31,7 @@ async function linhas(emp){
   // meses que vieram da planilha do mês (movimento a movimento, com competência)
   const mesesMov=new Set();
   for(const r of data||[]){const cp=untab(r.cp);if(!cp.length)continue;mesesMov.add(r.periodo);
-    for(const x of cp){if(!x.v)continue;out.push(base({tipo:'realizado',data_caixa:x.caixa,competencia:(x.comp||x.caixa.slice(0,7))+'-01',conta_codigo:null,conta_nome:nomeC(x.conta),grupo_dre:GR(x.conta),valor:+x.v,unidade:x.empresa||'',regional:x.regional||'Sem regional',descricao:x.descricao||''}))}}
+    for(const x of cp){if(!x.v)continue;out.push(base({tipo:'realizado',data_caixa:x.caixa,competencia:(x.comp||x.caixa.slice(0,7))+'-01',conta_codigo:null,conta_nome:nomeC(x.conta),grupo_dre:GR(x.conta),valor:+x.v,unidade:x.empresa||'',regional:x.regional||'Sem regional',descricao:x.descricao||'',...dims(x)}))}}
   if(fcR){const F=fcR.fc,ano=+F.ano||+fcR.periodo.slice(0,4),mr=+F.mes_real||0;
     for(const l of F.linhas){const c=nomeC(l.conta),g=GR(l.conta);
       for(let m=0;m<12;m++){const km=ano+'-'+String(m+1).padStart(2,'0'),d=km+'-01';
@@ -38,7 +41,8 @@ async function linhas(emp){
   const per=[fcR&&('FLUXO '+(fcR.fc.mes_real?'até '+['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][fcR.fc.mes_real-1]+'/'+String(fcR.fc.ano).slice(2):'')),...[...mesesMov].sort().map(p=>'planilha de '+p.slice(5)+'/'+p.slice(2,4))].filter(Boolean).join(' + ');
   // ano de trabalho: o do FLUXO (a competência pode trazer vendas de anos passados ou futuros)
   out.ano=fcR?(+fcR.fc.ano||+fcR.periodo.slice(0,4)):+[...mesesMov].sort().pop().slice(0,4);
+  out.mesesMov=[...mesesMov].sort();out.mesReal=fcR?+fcR.fc.mes_real||0:0;out.detalhe=(data||[]).some(r=>r.cp&&Array.isArray(r.cp.cols)&&r.cp.cols.includes('obra'));
   out.fonte={id:'grupo',nome:'Fluxo do grupo ('+per+')',atualizado_em:null};
   return cache[emp]=out}
-window.GrupoDados={linhas,limpar:emp=>{if(emp)delete cache[emp];else Object.keys(cache).forEach(k=>delete cache[k])},nomeC,GR};
+window.GrupoDados={linhas,DIMS,limpar:emp=>{if(emp)delete cache[emp];else Object.keys(cache).forEach(k=>delete cache[k])},nomeC,GR};
 })();
