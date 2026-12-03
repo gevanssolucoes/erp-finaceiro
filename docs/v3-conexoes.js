@@ -196,10 +196,11 @@ async function vIndicadores(forcado){
   // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
   // filtro de mês (só no fluxo): Caixa = o que entrou e saiu no mês; Competência = o que foi pago ou recebido com competência no mês (mês da venda / data da verba)
   const mesF=forcado!=='dre'&&I.mes!==''&&I.mes!=null?+I.mes:null;
-  if(mesF!=null){const km=I.ano+'-'+String(mesF+1).padStart(2,'0'),cx_=(S.v3.regime||'caixa')==='caixa';rows=rows.filter(r=>String((cx_?r.pag||r.comp:r.comp)||'').startsWith(km))}
+  if(mesF!=null){const km=I.ano+'-'+String(mesF+1).padStart(2,'0'),cx_=(S.v3.regime||'caixa')==='caixa';rows=rows.filter(r=>String(r.pag||r.comp||'').startsWith(km))}
+  // competência com mês filtrado: o que foi pago/recebido no mês, aberto pelo mês de competência (vínculo PL)
   const B_=window.V3BI,temAnt=anos.includes(String(I.ano-1));let ant=null;
   if(temAnt){const Dp=F.montarD(rows,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
-  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.mesF=mesF;
+  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.mesF=mesF;if(mesF!=null&&S.v3.regime==='competencia')D.compRows=rows.filter(r=>r.tipo==='realizado');
   // notas da tela (de onde vêm os valores, pontos de atenção): mesmas linhas que a tela usa, já com as regras
   const cx=forcado!=='dre'&&(S.v3.regime||'caixa')==='caixa';I.notas={bs:usaG?[...bs,G.fonte]:bs,rows:rows.map(r=>({b:r.b,g:r.c.grupo_dre,k:String((cx?r.pag||r.comp:r.comp)||'').slice(0,7),v:r.v,tipo:r.tipo,nome:r.c.nome}))};window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;

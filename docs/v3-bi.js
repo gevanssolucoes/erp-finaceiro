@@ -229,6 +229,39 @@ function matriz(D,visao,regime){
     h+=`<tr class="${cls}" ${r.tipo==='g'?`data-v3g="${r.id}" title="Abrir ou fechar as contas"`:''}><td>${lbl}</td>${tds}${so1?'':tt}</tr>`});
   return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
 
+// ---------- Competência de um mês de caixa: o que foi pago/recebido no mês filtrado, aberto pelo mês do vínculo PL
+// (receita: vencimento da parcela; pagamento: data da verba). Colunas: anos anteriores agrupados, meses do ano e o ano seguinte.
+function bucketsComp(D){const a=D.a,rs=D.compRows||[];
+  const bk=c=>{const y=+String(c).slice(0,4),m=+String(c).slice(5,7);
+    if(y<a-1)return {k:'0',t:'até '+(a-2)};if(y===a-1)return {k:'1',t:String(a-1)};
+    if(y===a)return {k:'2'+String(m).padStart(2,'0'),t:String(m).padStart(2,'0')+'/'+String(a).slice(2)};return {k:'3',t:(a+1)+' em diante'}};
+  const cols=new Map();for(let m=1;m<=D.mesF+1;m++){const b=bk(a+'-'+String(m).padStart(2,'0'));cols.set(b.k,b.t)}
+  for(const r of rs)cols.set(bk(r.comp).k,bk(r.comp).t);return {cols,ks:[...cols.keys()].sort(),bk}}
+// gráfico da competência: entradas e saídas do mês de caixa filtrado, por mês de competência, com o resultado acumulado
+function graficoComp(D){const {cols,ks,bk}=bucketsComp(D);const E={},Sd={};for(const r of D.compRows){if(r.v===0)continue;const b=bk(r.comp).k;if(r.v>0)E[b]=(E[b]||0)+r.v;else Sd[b]=(Sd[b]||0)-r.v}
+  const n=ks.length,ent=ks.map(x=>E[x]||0),sai=ks.map(x=>Sd[x]||0);let ac=0;const acum=ks.map((_,i)=>ac+=ent[i]-sai[i]);
+  const W=1240,H=300,L=64,R_=60,T=30,B=30,cw=(W-L-R_)/n;
+  const mx=Math.max(1,...ent,...sai)*1.08;const y=v=>T+(H-T-B)*(1-v/mx);
+  const amin=Math.min(0,...acum),amax=Math.max(1,...acum);const ay=v=>T+(H-T-B)*(1-(v-amin)/((amax-amin)||1));
+  const step=niceStep(mx/4);let s='';
+  for(let t=0;t<=mx;t+=step)s+=`<line x1="${L}" x2="${W-R_}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${L-8}" y="${y(t)+4}" text-anchor="end" font-size="11" fill="var(--ink-3)">${k(t).replace('R$ ','')}</text>`;
+  ks.forEach((x,i)=>{const x0=L+i*cw,bw=cw*.32,lb=cols.get(x);
+    if(ent[i])s+=`<rect x="${x0+cw*.16}" y="${y(ent[i])}" width="${bw}" height="${y(0)-y(ent[i])}" rx="3" fill="var(--v3-in-bar)"><title>competência ${lb} · recebido ${brl.format(ent[i])}</title></rect>`;
+    if(sai[i])s+=`<rect x="${x0+cw*.52}" y="${y(sai[i])}" width="${bw}" height="${y(0)-y(sai[i])}" rx="3" fill="var(--v3-out-bar)"><title>competência ${lb} · pago ${brl.format(sai[i])}</title></rect>`;
+    s+=`<text x="${x0+cw/2}" y="${H-9}" text-anchor="middle" font-size="11" fill="var(--ink-3)">${lb}</text>`});
+  return `<div class="v3-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Pago e recebido no mês por mês de competência">${s}</svg></div>`}
+function matrizComp(D){const rs=D.compRows||[];const {cols,ks,bk}=bucketsComp(D);
+  const G={};for(const r of rs){const b=bk(r.comp);const g=r.c.grupo_dre||'_',c=r.c.nome;
+    const o=(G[g]=G[g]||{});(o[c]=o[c]||{})[b.k]=(o[c][b.k]||0)+r.v}
+  const sm=o=>ks.reduce((x,k)=>x+(o[k]||0),0);
+  const td=(o,b)=>ks.map(k=>{const v=o[k]||0;return `<td class="${v<0?'neg':''}">${b?'<b>':''}${fmtK(v)}${b?'</b>':''}</td>`}).join('')+`<td class="${sm(o)<0?'neg':''}"><b>${fmtK(sm(o))}</b></td>`;
+  const tot={};let h=`<thead><tr><th>Grupo › Conta</th>${ks.map(k=>`<th>${cols.get(k)}</th>`).join('')}<th>Total</th></tr></thead><tbody>`;
+  Object.keys(G).sort((x,y)=>ordemG(x)-ordemG(y)).forEach(g=>{const tg={};Object.values(G[g]).forEach(o=>ks.forEach(k=>{tg[k]=(tg[k]||0)+(o[k]||0);tot[k]=(tot[k]||0)+(o[k]||0)}));
+    h+=`<tr class="gr${S.v3.fechados.has(g)?' fech':''}" data-v3g="${g}" title="Abrir ou fechar as contas"><td>${esc(nomeGrupo(g))}</td>${td(tg)}</tr>`;
+    if(!S.v3.fechados.has(g))Object.keys(G[g]).sort((x,y)=>x.localeCompare(y,undefined,{numeric:true})).forEach(c=>{h+=`<tr><td><span class="sub">${esc(c)}</span></td>${td(G[g][c])}</tr>`})});
+  h+=`<tr class="res"><td>RESULTADO DO MÊS</td>${td(tot,1)}</tr>`;
+  return `<div class="v3-mx"><table>${h}</tbody></table></div>`}
+
 // ---------- Excel com números de verdade (uma aba por visão escolhida, mais a capa)
 function excelBI(D){
   if(typeof XLSX==='undefined')return toast('Não consegui carregar o gerador de Excel. Recarregue a página.');
@@ -267,12 +300,12 @@ async function vFluxoBI(Dpre){
    <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}</p>
    ${semOrcAviso(D)}
    ${cards(D)}
-   <div class="panel"><div class="v3-ph"><div><h2>Fluxo mês a mês · ${esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
-     <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span><span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span></div></div>
-     ${grafico(D,v,rg)}</div>
-   <div class="panel"><div class="v3-ph"><div><h2>Matriz · Grupo › Conta, mês a mês</h2><p class="hint" style="margin:2px 0 0">R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
+   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por mês de competência`:'Fluxo mês a mês · '+esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'barras = recebido e pago no mês, separados pelo mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba)':rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
+     <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span>${D.compRows?'':`<span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span>`}</div></div>
+     ${D.compRows?graficoComp(D):grafico(D,v,rg)}</div>
+   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Matriz · pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por competência`:'Matriz · Grupo › Conta, mês a mês'}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'colunas = mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba) · ':''}R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'&&!D.compRows?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
      <div class="v3-acts" data-nao-imprime><button class="btn ghost" type="button" data-v3="abrir-todos">Abrir tudo</button><button class="btn ghost" type="button" data-v3="fechar-todos">Fechar tudo</button></div></div>
-     ${matriz(D,v,rg)}</div>
+     ${D.compRows?matrizComp(D):matriz(D,v,rg)}</div>
   </div>`}
 
 // ---------- tela: Painel geral (gerencial e operacional)
