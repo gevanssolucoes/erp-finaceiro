@@ -24,6 +24,7 @@ eval(base+`
     const en=await pg.$('[data-entra="*"]');if(en){await en.click();await pg.waitForTimeout(800)}
     await pg.evaluate(()=>location.hash='fluxo-dados');await pg.waitForTimeout(1200);
     if(await pg.$('#indEmp')){await pg.selectOption('#indEmp',e0);await pg.waitForTimeout(1500)}
+    const mes=async (...ms)=>{await pg.click('.mes-dd>summary');await pg.waitForTimeout(150);await pg.click('[data-mes-limpar]');await pg.waitForTimeout(900);if(!ms.length)return;await pg.click('.mes-dd>summary');await pg.waitForTimeout(150);for(const m of ms)await pg.check('[data-mes="'+m+'"]');await pg.click('[data-mes-ok]');await pg.waitForTimeout(1500)};
     const shot=async n=>{await pg.waitForTimeout(500);const ov=await pg.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(ov>0)errs.push(nome+' '+n+': rolagem lateral '+ov+'px');await pg.screenshot({path:OUT+'/'+nome+'-'+n+'.png',fullPage:n!=='popup'})};
     const sl=await pg.$$eval('.fl-b',x=>x.map(b=>b.dataset.fl));if(sl.join()!=='regional,unidade,cidade,obra,produto,servico,insumo,item')errs.push('filtros: '+sl);
     await shot('1-inicio');
@@ -33,10 +34,10 @@ eval(base+`
       if((await pg.textContent('.v3-cards'))===tot0)errs.push('filtro de obra não mudou os cards');
       await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1200);if((await pg.textContent('.v3-cards'))!==tot0)errs.push('limpar não voltou ao total do FLUXO');
       await pg.click('[data-fl=servico]');await pg.waitForTimeout(300);await pg.fill('.fl-q','folha');await pg.click('.fl-all input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1200);
-      await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await pg.selectOption('#indMes','9');await pg.waitForTimeout(1500);await shot('o2-servico-out');
+      await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await mes(9);await pg.waitForTimeout(1500);await shot('o2-servico-out');
       await ctx.close();continue}
     // competência de nov/26
-    await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await pg.selectOption('#indMes','10');await pg.waitForTimeout(1500);
+    await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await mes(10);await pg.waitForTimeout(1500);
     const t1=await pg.textContent('#view');if(!/Pago e recebido em nov\\/26/.test(t1))errs.push('competência nov sem título');
     const nb=await pg.$$eval('.v3-chart rect',x=>x.length);if(nb<4)errs.push('gráfico da competência vazio ('+nb+')');
     await shot('2-competencia-nov');
@@ -59,9 +60,22 @@ eval(base+`
     await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1500);
     await pg.click('[data-fl=servico]');await pg.waitForTimeout(300);await pg.fill('.fl-q','folha');await pg.waitForTimeout(200);await pg.click('.fl-all input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1500);await shot('4-servico-folha');
     await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1500);
+    // varredura das visões: Visão × Regime × Análise, com e sem mês (não pode dar erro e AV tem de aparecer)
+    if(nome==='desk'){for(const ms of [[],[10],[9,10]]){await mes(...ms);
+      for(const rg of ['competencia','caixa'])for(const vi of ['orcado','forecast','realizado','comparativo'])for(const an of ['','av','ah']){
+        await pg.click('[data-v3set=regime][data-val='+rg+']');await pg.waitForTimeout(250);await pg.click('[data-v3set=visao][data-val='+vi+']');await pg.waitForTimeout(250);
+        const b_=await pg.$('[data-v3set=ana][data-val="'+an+'"]');if(b_){await b_.click();await pg.waitForTimeout(350)}
+        const nmx=await pg.$$eval('.v3-mx td',x=>x.length);if(!nmx)errs.push('matriz vazia '+[ms,rg,vi,an]);
+        if(an==='av'&&b_&&vi!=='comparativo'&&(vi!=='orcado'||!ms.length)){const pcs=await pg.$$eval('.v3-mx .dv',x=>x.filter(e=>/%/.test(e.textContent)).length);if(!pcs&&vi!=='orcado')errs.push('AV sem % '+[ms,rg,vi])}}
+      await pg.click('[data-v3set=visao][data-val=forecast]');await pg.click('[data-v3set=ana][data-val=""]');await pg.waitForTimeout(400)}
+      // dois meses: out e nov juntos
+      await pg.click('[data-v3set=regime][data-val=competencia]');await mes(9,10);const tv=await pg.textContent('#view');if(!/Pago e recebido em out\\/26 e nov\\/26/.test(tv))errs.push('dois meses sem título');
+      if(!/out\\/26, nov\\/26/.test(await pg.textContent('.mes-dd>summary')))errs.push('rótulo do mês');await pg.click('[data-v3set=ana][data-val=av]');await pg.waitForTimeout(800);await shot('7-out-nov-av');
+      await pg.click('[data-v3set=regime][data-val=caixa]');await pg.waitForTimeout(900);if(await pg.$$eval('.v3-mx thead th',x=>x.length)!==4)errs.push('caixa 2 meses: colunas');await shot('8-out-nov-caixa-av');
+      await pg.click('[data-v3set=ana][data-val=""]');await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(900)}
     // outubro (só FLUXO) e dezembro (sem realizado)
-    await pg.selectOption('#indMes','9');await pg.waitForTimeout(1500);if(!/veio do FLUXO/.test(await pg.textContent('#view')))errs.push('out sem aviso do FLUXO');await shot('5-competencia-out');
-    await pg.selectOption('#indMes','11');await pg.waitForTimeout(1500);if(!/ainda não tem realizado/.test(await pg.textContent('#view')))errs.push('dez sem aviso');await shot('6-competencia-dez');
+    await mes(9);await pg.waitForTimeout(1500);if(!/veio do FLUXO/.test(await pg.textContent('#view')))errs.push('out sem aviso do FLUXO');await shot('5-competencia-out');
+    await mes(11);await pg.waitForTimeout(1500);if(!/ainda não tem realizado/.test(await pg.textContent('#view')))errs.push('dez sem aviso');await shot('6-competencia-dez');
     await ctx.close()}
   await b.close();srv.close();console.log('ERROS',errs.length?errs.join(' || '):'nenhum')})();
 `);

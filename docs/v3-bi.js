@@ -204,7 +204,7 @@ function matriz(D,visao,regime){
   const comp=visao==='comparativo',L=linhasMatriz(D,visao,regime);
   const meses=comp?Math.max(1,D.corte):12;
   // filtro de mês (Fluxo – análise): só a coluna do mês escolhido
-  const idx=D.mesF!=null?[D.mesF]:[...Array(meses).keys()],so1=D.mesF!=null;
+  const idx=D.mesF!=null?(D.meses&&D.meses.length?D.meses:[D.mesF]):[...Array(meses).keys()],so1=idx.length===1&&D.mesF!=null;
   const cols=idx.map(m=>MESES[m]);
   const vazioReal=m=>visao==='realizado'&&m>D.corte;
   // desvio em tamanho (despesa menor que o orçado = negativo) e cor pelo efeito no resultado
@@ -231,6 +231,7 @@ function matriz(D,visao,regime){
 
 // ---------- Competência de um mês de caixa: o que foi pago/recebido no mês filtrado, aberto pelo mês do vínculo PL
 // (receita: vencimento da parcela; pagamento: data da verba). Colunas: anos anteriores agrupados, meses do ano e o ano seguinte.
+const mesesTxt=D=>{const ms=D.meses&&D.meses.length?D.meses:[D.mesF],a2=String(D.a).slice(2);const t=ms.map(m=>MESES[m]+'/'+a2);return t.length>1?t.slice(0,-1).join(', ')+' e '+t[t.length-1]:t[0]};
 function bucketsComp(D){const a=D.a,rs=D.compRows||[];
   const bk=c=>{const y=+String(c).slice(0,4),m=+String(c).slice(5,7);
     if(y<a-1)return {k:'0',t:'até '+(a-2)};if(y===a-1)return {k:'1',t:String(a-1)};
@@ -254,7 +255,11 @@ function matrizComp(D){const rs=D.compRows||[];const {cols,ks,bk}=bucketsComp(D)
   const G={};for(const r of rs){const b=bk(r.comp);const g=r.c.grupo_dre||'_',c=r.c.nome;
     const o=(G[g]=G[g]||{});(o[c]=o[c]||{})[b.k]=(o[c][b.k]||0)+r.v}
   const sm=o=>ks.reduce((x,k)=>x+(o[k]||0),0);
-  const td=(o,b)=>ks.map(k=>{const v=o[k]||0;return `<td class="${v<0?'neg':''}">${b?'<b>':''}${fmtK(v)}${b?'</b>':''}</td>`}).join('')+`<td class="${sm(o)<0?'neg':''}"><b>${fmtK(sm(o))}</b></td>`;
+  // AV: % das entradas de cada coluna (soma dos grupos com saldo positivo), igual à matriz mês a mês
+  const av=S.v3.ana==='av',ent={};Object.values(G).forEach(gr=>{const tg={};Object.values(gr).forEach(o=>ks.forEach(k=>tg[k]=(tg[k]||0)+(o[k]||0)));ks.forEach(k=>ent[k]=(ent[k]||0)+Math.max(0,tg[k]||0))});const entT=sm(ent);
+  const pc=x=>!isFinite(x)?'':Math.abs(x)>9.99?(x>0?'>+999%':'<−999%'):(x*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+  const sub=(v,base)=>av&&Math.abs(v)>=500&&base>=500?`<span class="dv" style="color:var(--ink-3)">${pc(v/base)}</span>`:'';
+  const td=(o,b)=>ks.map(k=>{const v=o[k]||0;return `<td class="${v<0?'neg':''}">${b?'<b>':''}${fmtK(v)}${b?'</b>':''}${sub(v,ent[k]||0)}</td>`}).join('')+`<td class="${sm(o)<0?'neg':''}"><b>${fmtK(sm(o))}</b>${sub(sm(o),entT)}</td>`;
   const tot={};let h=`<thead><tr><th>Grupo › Conta</th>${ks.map(k=>`<th>${cols.get(k)}</th>`).join('')}<th>Total</th></tr></thead><tbody>`;
   Object.keys(G).sort((x,y)=>ordemG(x)-ordemG(y)).forEach(g=>{const tg={};Object.values(G[g]).forEach(o=>ks.forEach(k=>{tg[k]=(tg[k]||0)+(o[k]||0);tot[k]=(tot[k]||0)+(o[k]||0)}));
     h+=`<tr class="gr${S.v3.fechados.has(g)?' fech':''}" data-v3g="${g}" title="Abrir ou fechar as contas"><td>${esc(nomeGrupo(g))}</td>${td(tg)}</tr>`;
@@ -289,7 +294,11 @@ const semOrcAviso=D=>!D.temOrc&&D.textoSemOrc?`<div class="effect" style="margin
 // ---------- avisos do mês filtrado (fluxo do grupo): mês sem realizado, mês só com o FLUXO, filtros sem dados
 function avisoMes(D,rg){const g=D.grupo;if(!g)return '';const mm=m=>MESES[m]+'/'+String(D.a).slice(2);const box=t=>`<div class="effect" style="margin:0">${t}</div>`;
   if(D.semDados)return box('Nenhum valor com esses filtros. Troque ou limpe os filtros acima.');
-  if(D.mesF==null)return '';const km=D.a+'-'+String(D.mesF+1).padStart(2,'0'),daPlanilha=g.mesesMov.includes(km);
+  if(D.mesF==null)return '';const ms=D.meses&&D.meses.length?D.meses:[D.mesF];
+  if(ms.length>1){const km=m=>D.a+'-'+String(m+1).padStart(2,'0'),lista=a=>a.map(mm).join(', ');const sr=D.semReal||[],fx=ms.filter(m=>!sr.includes(m)&&!g.mesesMov.includes(km(m)));let t='';
+    if(sr.length)t+=`<b>${lista(sr)} ainda sem realizado</b> (suba a planilha em <a href="#caixa">Caixa e auditoria › Subir planilha do mês</a>). `;
+    if(rg==='competencia'&&D.compRows&&fx.length)t+=`${lista(fx)} veio do FLUXO (total do mês, sem o vínculo PL): aparece na competência do próprio mês.`;return t?box(t):''}
+  const km=D.a+'-'+String(D.mesF+1).padStart(2,'0'),daPlanilha=g.mesesMov.includes(km);
   if(D.semRealMes)return box(`<b>${mm(D.mesF)} ainda não tem realizado.</b> O FLUXO vai até ${g.mesReal?mm(g.mesReal-1):'—'} e a planilha de ${mm(D.mesF)} ainda não foi subida. Para ver o pago e recebido ${rg==='competencia'?'por competência ':''}suba a planilha em <a href="#caixa">Caixa e auditoria › Subir planilha do mês</a>.${S.v3.visao==='realizado'?'':' Abaixo, o orçado e a projeção do mês.'}`);
   if(rg==='competencia'&&D.compRows&&!daPlanilha)return box(`${mm(D.mesF)} veio do FLUXO (total do mês, sem o vínculo PL): tudo aparece na competência do próprio mês. Para separar pelo vencimento da parcela e pela data da verba, suba a planilha de ${mm(D.mesF)} em <a href="#caixa">Caixa e auditoria</a>.`);
   return ''}
@@ -308,10 +317,10 @@ async function vFluxoBI(Dpre){
    <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}${D.filtroTxt?' · Filtros: '+esc(D.filtroTxt):''}${D.grupo&&S.v3.intra==='sem'?' · Sem movimentos entre empresas do grupo':''}</p>
    ${avisoMes(D,rg)}${semOrcAviso(D)}
    ${cards(D)}
-   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por mês de competência`:'Fluxo mês a mês · '+esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'barras = recebido e pago no mês, separados pelo mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba)':rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
+   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Pago e recebido em ${mesesTxt(D)}, por mês de competência`:'Fluxo mês a mês · '+esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'barras = recebido e pago no mês, separados pelo mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba)':rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
      <div class="v3-leg"><span><i class="v3-sw" style="background:var(--v3-in-bar)"></i>Entradas</span><span><i class="v3-sw" style="background:var(--v3-out-bar)"></i>Saídas</span>${D.compRows?'':`<span><i class="v3-sw" style="background:repeating-linear-gradient(135deg,var(--surface) 0 3px,var(--ink-3) 3px 5px);border-color:var(--ink-3)"></i>Projetado</span><span><i class="v3-sw" style="background:var(--v3-plan)"></i>Saldo acumulado</span>`}</div></div>
      ${D.compRows?graficoComp(D):grafico(D,v,rg)}</div>
-   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Matriz · pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por competência`:'Matriz · Grupo › Conta, mês a mês'}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'colunas = mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba) · ':''}R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'&&!D.compRows?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?' · AV = % das entradas do mês':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
+   <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Matriz · pago e recebido em ${mesesTxt(D)}, por competência`:'Matriz · Grupo › Conta, mês a mês'}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'colunas = mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba) · ':''}R$ mil · clique no grupo para abrir ou fechar as contas · cabeçalho e 1ª coluna ficam parados ao rolar${v==='forecast'&&!D.compRows?' · meses projetados hachurados':''}${v==='comparativo'?' · embaixo de cada valor, o desvio frente ao orçado':S.v3.ana==='av'?(D.compRows?' · AV = % das entradas da coluna':' · AV = % das entradas do mês'):S.v3.ana==='ah'&&D.compRows?' · AH não se aplica à matriz por competência (escolha o regime Caixa para comparar com '+(D.a-1)+')':S.v3.ana==='ah'&&D.ant?` · AH = variação contra o mesmo mês de ${D.a-1}; o total compara os mesmos meses`:''}</p></div>
      <div class="v3-acts" data-nao-imprime><button class="btn ghost" type="button" data-v3="abrir-todos">Abrir tudo</button><button class="btn ghost" type="button" data-v3="fechar-todos">Fechar tudo</button></div></div>
      ${D.compRows?matrizComp(D):matriz(D,v,rg)}</div>
   </div>`}
