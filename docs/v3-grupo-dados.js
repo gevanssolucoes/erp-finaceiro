@@ -38,10 +38,20 @@ async function linhas(emp){
         const r=l.R&&+l.R[m],p=l.P&&+l.P[m];
         if(r&&m<mr&&!mesesMov.has(km))out.push(base({tipo:'realizado',data_caixa:d,competencia:d,conta_codigo:null,conta_nome:c,grupo_dre:g,valor:r,unidade:l.empresa||'',regional:l.regional||'Sem regional',descricao:l.descricao||''}));
         if(p)out.push(base({tipo:'orcado',data_caixa:d,competencia:d,conta_codigo:null,conta_nome:c,grupo_dre:g,valor:p,unidade:l.empresa||'',regional:l.regional||'Sem regional',descricao:l.descricao||''}))}}}
+  // meses só do FLUXO que têm os movimentos do Caixa e auditoria (ex.: out/26): o detalhe (cidade, obra, produto, serviço, insumo)
+  // entra como linhas "só detalhe". Elas só contam quando há filtro de Cidade/Obra/Produto/Serviço/Insumo/Item; sem esses filtros vale o total do FLUXO.
+  const perDet=(data||[]).map(r=>r.periodo).filter(p=>!mesesMov.has(p));let comDet=false;
+  if(perDet.length){const {data:mv,error:e2}=await sb.from('dados_paineis').select('periodo,conteudo').eq('empresa_id',emp).eq('parte','movimentos').in('periodo',perDet);
+    if(e2)console.warn('movimentos do grupo',e2);
+    for(const r of mv||[])for(const m of untab(r.conteudo)){if(m.grupo==='Transferências entre contas'||!/^[12]\./.test(m.fluxo_conta||'')||!m.data||!m.valor)continue;
+      const ch=String(m.chave||'').split('-'),pg=m.origem==='Contas Pagas',ob=['Receitas','Pagamentos','Taxa ADM'].includes(m.grupo)||m.origem==='Tarifas'?String(m.centro_custo||''):'';
+      const cd=(c,d)=>c&&d?(String(d).startsWith(c+' ')?d:c+' - '+d):c||d||'';
+      out.push(base({tipo:'realizado',soDetalhe:true,data_caixa:m.data,competencia:m.data.slice(0,7)+'-01',conta_codigo:null,conta_nome:nomeC(m.fluxo_conta),grupo_dre:GR(m.fluxo_conta),valor:+m.valor,unidade:m.empresa||'',regional:m.regional||'Sem regional',descricao:m.fluxo_descricao||'',
+        cidade:m.cidade&&m.cidade!=='Sem cidade'?m.cidade:'',obra:ob==='—'||ob==='Sem centro de custo'||ob==='None'?'':ob,produto:m.produto||(m.origem==='Receitas'?m.descricao||'':''),servico:pg?cd(ch[3],m.categoria):'',insumo:pg?cd(ch[4],m.insumo):'',item:''}));comDet=true}}
   const per=[fcR&&('FLUXO '+(fcR.fc.mes_real?'até '+['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][fcR.fc.mes_real-1]+'/'+String(fcR.fc.ano).slice(2):'')),...[...mesesMov].sort().map(p=>'planilha de '+p.slice(5)+'/'+p.slice(2,4))].filter(Boolean).join(' + ');
   // ano de trabalho: o do FLUXO (a competência pode trazer vendas de anos passados ou futuros)
   out.ano=fcR?(+fcR.fc.ano||+fcR.periodo.slice(0,4)):+[...mesesMov].sort().pop().slice(0,4);
-  out.mesesMov=[...mesesMov].sort();out.mesReal=fcR?+fcR.fc.mes_real||0:0;out.detalhe=(data||[]).some(r=>r.cp&&Array.isArray(r.cp.cols)&&r.cp.cols.includes('obra'));
+  out.mesesMov=[...mesesMov].sort();out.mesReal=fcR?+fcR.fc.mes_real||0:0;out.detalhe=comDet||(data||[]).some(r=>r.cp&&Array.isArray(r.cp.cols)&&r.cp.cols.includes('obra'));out.mesesDet=perDet;
   out.fonte={id:'grupo',nome:'Fluxo do grupo ('+per+')',atualizado_em:null};
   return cache[emp]=out}
 window.GrupoDados={linhas,DIMS,limpar:emp=>{if(emp)delete cache[emp];else Object.keys(cache).forEach(k=>delete cache[k])},nomeC,GR};

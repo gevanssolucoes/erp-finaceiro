@@ -12,8 +12,10 @@ const fl=()=>{const i=I();if(!i.fl)i.fl={};if(i.reg){i.fl.regional=[i.reg];i.reg
 const DIMS=()=>(window.GrupoDados&&GrupoDados.DIMS)||[['regional','Regional']];
 const ativo=d=>Array.isArray(fl()[d])&&fl()[d].length>0;
 const passa=(l,f,exceto)=>{for(const [d] of DIMS()){if(d===exceto)continue;const s=f[d];if(s&&s.length&&!s.includes(chave(l,d)))return false}return true};
-function aplicar(G){const f=fl();if(!DIMS().some(([d])=>ativo(d)))return G;const S_={};for(const [d] of DIMS())if(ativo(d))S_[d]=new Set(f[d]);
-  return G.filter(l=>{for(const d in S_)if(!S_[d].has(chave(l,d)))return false;return true})}
+// linhas "só detalhe" (movimentos dos meses do FLUXO) entram só com filtro de detalhe; sem ele vale o total do FLUXO
+const DET=['cidade','obra','produto','servico','insumo','item'];
+function aplicar(G){const f=fl(),det=DET.some(ativo);const S_={};for(const [d] of DIMS())if(ativo(d))S_[d]=new Set(f[d]);
+  return G.filter(l=>{if(l.soDetalhe&&!det)return false;for(const d in S_)if(!S_[d].has(chave(l,d)))return false;return true})}
 let ultimoG=null;
 // opções de um filtro: valores que sobram com os outros filtros aplicados (como no Power BI)
 function opcoes(G,d){const f=fl(),m=new Map();for(const l of G){if(!passa(l,f,d))continue;const k=chave(l,d);if(!m.has(k))m.set(k,d==='unidade'?String(l.unidade||'').trim()||BR:k||BR)}
@@ -29,7 +31,7 @@ function barra(G){ultimoG=G;const algum=DIMS().some(([d])=>ativo(d));
     return `<div class="fl-s${ativo(d)?' on':''}"><div class="v3-lbl">${n}</div><button type="button" class="fl-b" data-fl="${d}" ${vazio?'disabled title="Ainda sem dados: vem da planilha do mês"':''} aria-haspopup="true"><b>${esc(vazio?'Sem dados':resumo(G,d))}</b><span aria-hidden="true">▾</span></button></div>`}).join('');
   return `<div class="panel fl-bar" data-nao-imprime><div class="fl-row">${b}${algum?'<button type="button" class="btn ghost fl-x" data-fl-limpar>Limpar filtros</button>':''}</div>
    ${G.detalhe?'':'<p class="hint" style="margin:8px 0 0">Cidade, Obra, Produto, Serviço, Insumo e Item vêm da planilha do mês (Caixa e auditoria › Subir planilha do mês). O FLUXO até o último mês fechado só traz Regional e Empresa.</p>'}
-   ${det?`<p class="hint" style="margin:8px 0 0">Com filtro de Cidade, Obra, Produto, Serviço, Insumo ou Item, entram só os meses que vieram da planilha do mês${G.mesesMov&&G.mesesMov.length?' ('+G.mesesMov.map(p=>['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+p.slice(5)-1]+'/'+p.slice(2,4)).join(', ')+')':''}; o FLUXO e o orçado não têm esse detalhe.</p>`:''}</div>`}
+   ${det?`<p class="hint" style="margin:8px 0 0">Com filtro de Cidade, Obra, Produto, Serviço, Insumo ou Item, entram só os meses com movimentos do Caixa e auditoria${[...(G.mesesDet||[]),...(G.mesesMov||[])].length?' ('+[...(G.mesesDet||[]),...(G.mesesMov||[])].sort().map(p=>['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+p.slice(5)-1]+'/'+p.slice(2,4)).join(', ')+')':''}; o FLUXO dos outros meses e o orçado não têm esse detalhe. Item só existe a partir da planilha de nov/26.</p>`:''}</div>`}
 
 // ---------- caixa de seleção (abre embaixo do botão)
 let pop=null;// {d, stage:Set, ops, busca}
