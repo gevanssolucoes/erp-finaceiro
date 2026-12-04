@@ -192,7 +192,10 @@ async function vIndicadores(forcado){
   const ck=emp+':'+I.base;if(!usaG&&!I.cache[ck])I.cache[ck]=await todos(()=>{let q=sb.from('dados_linhas').select('empresa_id,base_id,tipo,competencia,data_caixa,conta_codigo,conta_nome,grupo_dre,valor,unidade').eq('empresa_id',emp);if(I.base)q=q.eq('base_id',I.base);return q.order('id')});
   // filtros estilo Power BI (Regional, Empresa, Cidade, Obra, Produto, Serviço, Insumo, Item): só no fluxo do grupo
   const FL=usaG&&window.Filtros?window.Filtros:null;
-  let {rows}=F.deLinhasSalvas(usaG?(FL?FL.aplicar(G):G):I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();if(!anos.length&&usaG&&G.ano)anos.push(String(G.ano));
+  // "Sem movimentos entre empresas do grupo": aportes e distribuições entre as empresas e a Taxa ADM (no grupo somam zero)
+  const intra=l=>/^1\.02/.test(l.conta_nome||'')||/^1\.3\.2\.? *APORTE/i.test(l.descricao||'')||/^2\.12 DISTRIBUI.*PARA/i.test(l.descricao||'')||/^2\.12\.4/.test(l.descricao||'');
+  const G2=usaG&&S.v3.intra==='sem'?G.filter(l=>!intra(l)):G;if(G2&&G2!==G){G2.mesesMov=G.mesesMov;G2.mesesDet=G.mesesDet;G2.detalhe=G.detalhe;G2.ano=G.ano;G2.mesReal=G.mesReal}
+  let {rows}=F.deLinhasSalvas(usaG?(FL?FL.aplicar(G2):G2):I.cache[ck]);rows=forcado==='dre'?regrasDRE(rows):rows.filter(r=>!F.soDRE(r.c.codigo));const anos=[...new Set(rows.map(r=>r.comp.slice(0,4)))].sort();if(!anos.length&&usaG&&G.ano)anos.push(String(G.ano));
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=usaG&&G.ano&&anos.includes(String(G.ano))?G.ano:F.anoPadrao(rows,HOJE);
   // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
   // filtro de mês (só no fluxo): Caixa = o que entrou e saiu no mês; Competência = o que foi pago ou recebido com competência no mês (mês da venda / data da verba)

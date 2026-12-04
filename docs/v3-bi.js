@@ -5,7 +5,7 @@
 // Só lê dados (lançamentos, parcelas, orçamento e premissas). Não altera as telas de Orçamento e boletos.
 (()=>{
 if(typeof S==='undefined'||typeof ROTAS==='undefined')return;
-S.v3=S.v3||{visao:'forecast',regime:'caixa',modo:'gerencial',ver:{},fechados:new Set()};S.v3.ana=S.v3.ana||"";
+S.v3=S.v3||{visao:'forecast',regime:'caixa',modo:'gerencial',ver:{},fechados:new Set()};S.v3.ana=S.v3.ana||"";S.v3.intra=S.v3.intra||'com';
 
 IC['gestao']='<path d="M3 12h4l3-8 4 16 3-8h4"/>';
 IC['fluxo-bi']='<rect x="3" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="17" rx="1"/>';
@@ -267,7 +267,7 @@ function excelBI(D){
   if(typeof XLSX==='undefined')return toast('Não consegui carregar o gerador de Excel. Recarregue a página.');
   const v=S.v3.visao,rg=S.v3.regime,wb=XLSX.utils.book_new();
   const nomeV={orcado:'Orçado',forecast:'Forecast',realizado:'Realizado',comparativo:'Orçado x Realizado'}[v];
-  const capa=XLSX.utils.aoa_to_sheet([[APP_NOME+' · Fluxo de caixa BI'],[],['Empresas',escopo()],...(D.filtroTxt?[['Filtros',D.filtroTxt]]:[]),['Ano',D.a],['Visão',nomeV],['Regime',rg==='caixa'?'Caixa':'Competência'],['Orçamento usado',D.nomes.join(', ')||'nenhum'],['Realizado até',D.corte?MESES[D.corte-1]+'/'+D.a:'—'],['Emitido em',new Date().toLocaleString('pt-BR')],['Por',S.perfil?.nome||S.user?.email||'']]);
+  const capa=XLSX.utils.aoa_to_sheet([[APP_NOME+' · Fluxo de caixa BI'],[],['Empresas',escopo()],...(D.filtroTxt?[['Filtros',D.filtroTxt]]:[]),...(D.grupo&&S.v3.intra==='sem'?[['Movimentos entre empresas do grupo','Fora (aportes, distribuições entre empresas e Taxa ADM)']]:[]),['Ano',D.a],['Visão',nomeV],['Regime',rg==='caixa'?'Caixa':'Competência'],['Orçamento usado',D.nomes.join(', ')||'nenhum'],['Realizado até',D.corte?MESES[D.corte-1]+'/'+D.a:'—'],['Emitido em',new Date().toLocaleString('pt-BR')],['Por',S.perfil?.nome||S.user?.email||'']]);
   capa['!cols']=[{wch:20},{wch:60}];XLSX.utils.book_append_sheet(wb,capa,'Capa');
   const aba=(vis,nome)=>{const L=linhasMatriz(D,vis,rg);const rows=[['Grupo','Conta',...MESES.map(m=>m+'/'+D.a),'Total']];
     L.forEach(r=>rows.push([r.tipo==='c'?nomeGrupo(r.g):r.nome,r.tipo==='c'?r.nome:'',...r.vals.map(x=>Math.round(x*100)/100),Math.round(sum(r.vals)*100)/100]));
@@ -304,8 +304,8 @@ async function vFluxoBI(Dpre){
   const titulo={orcado:'Orçado'+(D.nomes.length?' · '+D.nomes.join(', '):''),forecast:'Forecast: realizado'+(D.corte?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):'')+' + projeção'+(D.temFc?' do forecast':D.temOrc?' do orçamento':''),realizado:'Realizado'+(D.corte&&D.corte<12?' até '+MESES[D.corte-1]+'/'+String(D.a).slice(2):''),comparativo:'Realizado × Orçado, com desvio %'}[v];
   const seg=(nome,campo,ops)=>`<div><div class="v3-lbl">${nome}</div><div class="v3-seg" role="group" aria-label="${nome}">${ops.map(([k_,n])=>`<button type="button" aria-pressed="${S.v3[campo]===k_}" data-v3set="${campo}" data-val="${k_}">${n}</button>`).join('')}</div></div>`;
   return `<div class="v3">${Dpre?(S.modoDados?ponteFluxo('#fluxo-saldos','Ver o fluxo diário e os saldos →'):''):ponteFluxo('#fluxo','Ver o fluxo diário: bancos, pago e em aberto →')}
-   <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${v==='comparativo'?'':seg('Análise','ana',[['','Valores'],['av','AV % mensal'],...(D.ant?[['ah','AH % vs '+(D.a-1)]]:[])])}${selVer}</div>${btnsExp('excel-bi')}</div>
-   <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}${D.filtroTxt?' · Filtros: '+esc(D.filtroTxt):''}</p>
+   <div class="v3-bar" data-nao-imprime><div class="v3-fl">${seg('Visão','visao',Object.entries(NOME_V))}${seg('Regime','regime',[['competencia','Competência'],['caixa','Caixa']])}${D.grupo?seg('Entre empresas do grupo','intra',[['com','Com'],['sem','Sem']]):''}${v==='comparativo'?'':seg('Análise','ana',[['','Valores'],['av','AV % mensal'],...(D.ant?[['ah','AH % vs '+(D.a-1)]]:[])])}${selVer}</div>${btnsExp('excel-bi')}</div>
+   <p class="v3-imp">Visão: ${NOME_V[v]} · Regime: ${rg==='caixa'?'Caixa':'Competência'} · ${esc(escopo())} · ${D.a}${D.filtroTxt?' · Filtros: '+esc(D.filtroTxt):''}${D.grupo&&S.v3.intra==='sem'?' · Sem movimentos entre empresas do grupo':''}</p>
    ${avisoMes(D,rg)}${semOrcAviso(D)}
    ${cards(D)}
    <div class="panel"><div class="v3-ph"><div><h2>${D.compRows?`Pago e recebido em ${MESES[D.mesF]}/${String(D.a).slice(2)}, por mês de competência`:'Fluxo mês a mês · '+esc(titulo)}</h2><p class="hint" style="margin:2px 0 0">${D.compRows?'barras = recebido e pago no mês, separados pelo mês do vínculo PL (receita pelo vencimento da parcela, pagamento pela data da verba)':rg==='caixa'?'Caixa: datas de pagamento e recebimento; o que ainda não foi lançado cai no caixa pelas premissas':'Competência: mês em que a receita ou a despesa aconteceu'} · ${esc(escopo())}</p></div>
