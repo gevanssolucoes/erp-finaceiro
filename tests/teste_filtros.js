@@ -11,14 +11,14 @@ eval(base+`
   Object.assign(DB,{dados_bases:[],dados_linhas:[],acessos_dados:[],dados_paineis:[],dados_depara:[],premissas_recebimento:[],atividades:[],atividades_registros:[]});
   empresas.forEach(e=>e.produto='dados');const e0=empresas[0].id;
   const H={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
-  const resp=[{periodo:'2026-11',fc:FX.resumo.forecast,cp:FX.resumo.competencia,gr:true},{periodo:'2026-10',fc:FX.resumo.forecast,cp:null,gr:true}];
+  const resp=FX.soOut?[{periodo:'2026-10',fc:FX.resumo.forecast,cp:null,gr:true}]:[{periodo:'2026-11',fc:FX.resumo.forecast,cp:FX.resumo.competencia,gr:true},{periodo:'2026-10',fc:FX.resumo.forecast,cp:null,gr:true}];
   const b=await chromium.launch();const errs=[];
   for(const [vp,nome] of [[{width:1440,height:900},'desk'],[{width:390,height:844},'cel']]){
     const ctx=await b.newContext({viewport:vp,deviceScaleFactor:nome==='cel'?2:1.5,acceptDownloads:true});const pg=await ctx.newPage();
     pg.on('pageerror',e=>errs.push(nome+': '+e.message));pg.on('console',m=>{if(m.type()==='error'&&!/fonts.googleapis|ERR_/.test(m.text()))errs.push(nome+' console: '+m.text())});
     await pg.route('https://vovomhtwqfnlidqlmycu.supabase.co/**',rotear);await pg.route('https://fonts.googleapis.com/**',r=>r.abort());
     await pg.route('**/rest/v1/rpc/meu_acesso_suspenso',r=>r.fulfill({status:200,contentType:'application/json',headers:H,body:'null'}));
-    await pg.route('**/rest/v1/dados_paineis?*',r=>{const u=new URL(r.request().url());if((u.searchParams.get('select')||'').includes('fc:')&&u.searchParams.get('empresa_id')==='eq.'+e0)return r.fulfill({status:200,contentType:'application/json',headers:H,body:JSON.stringify(resp)});return r.fallback()});
+    await pg.route('**/rest/v1/dados_paineis?*',r=>{const u=new URL(r.request().url());if((u.searchParams.get('select')||'').includes('fc:')&&u.searchParams.get('empresa_id')==='eq.'+e0)return r.fulfill({status:200,contentType:'application/json',headers:H,body:JSON.stringify(resp)});if(u.searchParams.get('parte')==='eq.movimentos'&&FX.movimentos)return r.fulfill({status:200,contentType:'application/json',headers:H,body:JSON.stringify([{periodo:'2026-10',conteudo:FX.movimentos}])});return r.fallback()});
     await pg.goto('http://localhost:8765/?p=dados');await pg.waitForTimeout(500);
     await pg.fill('#aEmail','evaldoalves561@gmail.com');await pg.fill('#aSenha','x12345678');await pg.click('form[data-form=login] button');await pg.waitForTimeout(2000);
     const en=await pg.$('[data-entra="*"]');if(en){await en.click();await pg.waitForTimeout(800)}
@@ -27,6 +27,14 @@ eval(base+`
     const shot=async n=>{await pg.waitForTimeout(500);const ov=await pg.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(ov>0)errs.push(nome+' '+n+': rolagem lateral '+ov+'px');await pg.screenshot({path:OUT+'/'+nome+'-'+n+'.png',fullPage:n!=='popup'})};
     const sl=await pg.$$eval('.fl-b',x=>x.map(b=>b.dataset.fl));if(sl.join()!=='regional,unidade,cidade,obra,produto,servico,insumo,item')errs.push('filtros: '+sl);
     await shot('1-inicio');
+    if(FX.soOut){const dis=await pg.$$eval('.fl-b:disabled',x=>x.map(b=>b.dataset.fl));if(dis.join()!=='item')errs.push('desabilitados em out: '+dis);
+      const tot0=await pg.textContent('.v3-cards');
+      await pg.click('[data-fl=obra]');await pg.waitForTimeout(300);await pg.click('.fl-list .fl-o:nth-child(3) input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1500);await shot('o1-obra');
+      if((await pg.textContent('.v3-cards'))===tot0)errs.push('filtro de obra não mudou os cards');
+      await pg.click('[data-fl-limpar]');await pg.waitForTimeout(1200);if((await pg.textContent('.v3-cards'))!==tot0)errs.push('limpar não voltou ao total do FLUXO');
+      await pg.click('[data-fl=servico]');await pg.waitForTimeout(300);await pg.fill('.fl-q','folha');await pg.click('.fl-all input');await pg.click('[data-fl-ok]');await pg.waitForTimeout(1200);
+      await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await pg.selectOption('#indMes','9');await pg.waitForTimeout(1500);await shot('o2-servico-out');
+      await ctx.close();continue}
     // competência de nov/26
     await pg.click('[data-v3set=regime][data-val=competencia]');await pg.waitForTimeout(800);await pg.selectOption('#indMes','10');await pg.waitForTimeout(1500);
     const t1=await pg.textContent('#view');if(!/Pago e recebido em nov\\/26/.test(t1))errs.push('competência nov sem título');
