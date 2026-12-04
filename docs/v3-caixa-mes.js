@@ -203,9 +203,15 @@ async function subirMes(f,X,ctx){const {toast,render,MES,sb}=ctx;
     const wb=XLSX.read(new Uint8Array(await f.arrayBuffer()),{type:'array',cellDates:true,dense:true});const T=lerAbas(wb);
     const pers=Object.keys(X.p||{}).filter(k=>k[0]!=='_').sort();
     // referência = o painel mais recente que não seja o próprio mês (para classificar igual)
-    const per=periodo(T);const ref=[...pers].reverse().find(p=>p!==per)||[...pers].reverse()[0];
+    const per=periodo(T);let ref=[...pers].reverse().find(p=>p!==per)||[...pers].reverse()[0];
+    // mês já carregado antes, sem competência (painéis antigos): oferece só acrescentar a competência, mantendo o resto e a classificação daquele mês
+    let soCp=false;if(per&&pers.includes(per)){const {data:rx}=await sb.from('dados_paineis').select('conteudo->competencia').eq('empresa_id',X.emp).eq('periodo',per).eq('parte','resumo').maybeSingle();
+      if(rx&&!rx.competencia&&confirm(`${MES(per)} já está carregado, mas sem a competência (mês da venda / data da verba).\n\nOK = só acrescentar a competência de ${MES(per)}, mantendo movimentos, auditoria e conferência como estão.\nCancelar = trocar o mês inteiro.`)){soCp=true;ref=per}}
     let ant=null;if(ref){const {data}=await sb.from('dados_paineis').select('parte,conteudo').eq('empresa_id',X.emp).eq('periodo',ref).in('parte',['resumo','movimentos']);ant={};for(const r of data||[])ant[r.parte]=r.conteudo}
     const P=montar(T,ant,{arquivo:f.name});const t=P.totais,f0=v=>Math.round(v).toLocaleString('pt-BR');
+    if(soCp){toast('Guardando a competência de '+MES(per)+'…');const r={...ant.resumo,competencia:P.resumo.competencia};
+      const {error}=await sb.from('dados_paineis').update({conteudo:r,atualizado_em:new Date().toISOString()}).eq('empresa_id',X.emp).eq('periodo',per).eq('parte','resumo');if(error)throw error;
+      if(window.GrupoDados)GrupoDados.limpar(X.emp);if(S.fxs&&S.fxs.cache)S.fxs.cache={};delete X.cache[X.emp];X.per=per;toast('Competência de '+MES(per)+' acrescentada.');render(true);return}
     const existe=pers.includes(P.periodo);
     if(!confirm(`Subir o caixa de ${MES(P.periodo)}?\n\n${f0(t.lancamentos)} lançamentos e ${f0(t.extrato)} linhas de extrato.\nRecebimentos R$ ${f0(t.rec)} · Pagamentos R$ ${f0(-t.pag)}.\nFora do extrato: ${f0(t.falta)} lançamentos (R$ ${f0(t.falta_v)}). Só no extrato: ${f0(t.sobra)} (R$ ${f0(t.sobra_v)}).\nClassificação igual a ${ref?MES(ref):'—'}; ${f0(t.precl)} pré-classificados e ${f0(t.semcl)} sem classificação (aparecem nas divergências).${existe?`\n\n${MES(P.periodo)} já existe e será trocado (não duplica).`:''}`))return;
     const rows=[['resumo','Resumo, conferência e fluxo'],['movimentos','Movimentos com as colunas do fluxo'],['auditoria','Auditoria do extrato por conta']].map(([pt,ti])=>({empresa_id:X.emp,periodo:P.periodo,parte:pt,titulo:ti,fonte:P.fonte,conteudo:P[pt],atualizado_em:new Date().toISOString()}));

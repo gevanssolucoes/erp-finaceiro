@@ -199,22 +199,26 @@ async function vIndicadores(forcado){
   if(!I.ano||!anos.includes(String(I.ano)))I.ano=usaG&&G.ano&&anos.includes(String(G.ano))?G.ano:F.anoPadrao(rows,HOJE);
   // AH: o ano anterior é montado antes (montarD reinicia os nomes das contas) e guardado só como números
   // filtro de mês (só no fluxo): Caixa = o que entrou e saiu no mês; Competência = o que foi pago ou recebido com competência no mês (mês da venda / data da verba)
-  const mesF=forcado!=='dre'&&I.mes!==''&&I.mes!=null?+I.mes:null;
-  if(mesF!=null){const km=I.ano+'-'+String(mesF+1).padStart(2,'0'),cx_=(S.v3.regime||'caixa')==='caixa';rows=rows.filter(r=>String(r.pag||r.comp||'').startsWith(km))}
+  // vários meses ao mesmo tempo (ex.: out e nov): I.mes é a lista dos meses escolhidos (0 = jan)
+  const mesesF=forcado==='dre'?[]:[...new Set((Array.isArray(I.mes)?I.mes:I.mes===''||I.mes==null?[]:[I.mes]).map(Number).filter(m=>m>=0&&m<12))].sort((a,b)=>a-b);
+  const mesF=mesesF.length?mesesF[mesesF.length-1]:null,rows0=rows;
+  const kmes=(a,m)=>a+'-'+String(m+1).padStart(2,'0');
+  if(mesF!=null){const kms=mesesF.map(m=>kmes(I.ano,m));rows=rows.filter(r=>{const k=String(r.pag||r.comp||'').slice(0,7);return kms.includes(k)})}
   // competência com mês filtrado: o que foi pago/recebido no mês, aberto pelo mês de competência (vínculo PL)
+  // AH: o ano anterior com os mesmos meses (antes o filtro de mês deixava o ano anterior vazio)
   const B_=window.V3BI,temAnt=anos.includes(String(I.ano-1));let ant=null;
-  if(temAnt){const Dp=F.montarD(rows,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
-  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.mesF=mesF;
+  if(temAnt){const kp=mesesF.map(m=>kmes(I.ano-1,m)),rp=mesF==null?rows0:rows0.filter(r=>kp.includes(String(r.pag||r.comp||'').slice(0,7)));const Dp=F.montarD(rp,I.ano-1,{});ant={dre:B_.linhasMatriz(Dp,'realizado','competencia'),fluxo:B_.linhasMatriz(Dp,'realizado',S.v3.regime||'caixa'),a:I.ano-1}}
+  const D=F.montarD(rows,I.ano,{});D.ant=ant;D.mesF=mesF;D.meses=mesesF;
   if(usaG){D.grupo={mesesMov:G.mesesMov||[],mesReal:G.mesReal||0,ano:G.ano};D.filtroTxt=FL?FL.texto():''}
   // mês filtrado sem nada realizado (ex.: planilha do mês ainda não subida): aviso em vez de gráfico zerado
   if(usaG&&D.filtroTxt&&!rows.length)D.semDados=true;
-  if(mesF!=null){const re=rows.filter(r=>r.tipo==='realizado');if(!re.length)D.semRealMes=true;else if(S.v3.regime==='competencia')D.compRows=re}
+  if(mesF!=null){const re=rows.filter(r=>r.tipo==='realizado');D.semReal=mesesF.filter(m=>!re.some(r=>String(r.pag||r.comp||'').startsWith(kmes(I.ano,m))));if(!re.length)D.semRealMes=true;else if(S.v3.regime==='competencia')D.compRows=re}
   // notas da tela (de onde vêm os valores, pontos de atenção): mesmas linhas que a tela usa, já com as regras
   const cx=forcado!=='dre'&&(S.v3.regime||'caixa')==='caixa';I.notas={bs:usaG?[...bs,G.fonte]:bs,rows:rows.map(r=>({b:r.b,g:r.c.grupo_dre,k:String((cx?r.pag||r.comp:r.comp)||'').slice(0,7),v:r.v,tipo:r.tipo,nome:r.c.nome}))};window.V3BI.usar(D);const aba=forcado||I.tab;
   const sel=(id,ops,v,rot)=>`<label class="hint">${rot}<br><select id="${id}" class="v3-sel">${ops.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(v)?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   const topo=`<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
     ${forcado?`<p class="hint" style="margin:0">${forcado==='dre'?'DRE: receitas e despesas no mês em que aconteceram (competência).':'Fluxo de caixa: o que entrou e saiu do caixa, mês a mês, e a projeção.'}</p>`:`<div class="cx-fontes" role="tablist" style="margin:0">${[['gestao','Painel gerencial'],['fluxo-bi','Fluxo de caixa BI']].map(([k_,n])=>`<button type="button" role="tab" aria-pressed="${I.tab===k_}" data-indtab="${k_}">${n}</button>`).join('')}</div>`}
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['',G&&G.length?'Fluxo do grupo (todas as empresas)':'Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${forcado!=='dre'?sel('indMes',[['','Todos'],...['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'].map((m,i)=>[String(i),m+'/'+String(I.ano).slice(2)])],I.mes??'','Mês'):''}${subir}</div></div>`;
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${emps.length>1?sel('indEmp',emps.map(e=>[e.id,nomeEmp(e)]),emp,'Empresa'):''}${sel('indBase',[['',G&&G.length?'Fluxo do grupo (todas as empresas)':'Todas as bases ('+bs.length+')'],...bs.map(b=>[b.id,b.nome])],I.base,'Base')}${sel('indAno',anos.map(a=>[a,a]),I.ano,'Ano')}${forcado!=='dre'?selMeses(mesesF,I.ano):''}${subir}</div></div>`;
   const barraF=FL&&forcado!=='dre'&&aba!=='dre'?FL.barra(G):'';
   return topo+barraF+(aba==='dre'?telaDRE(D):aba==='fluxo-bi'?await window.V3BI.telaFluxo(D):await window.V3BI.telaGestao(D))}
 // ---------- regras da DRE (competência dos fatos): receita = faturamento; custo = CMV; empréstimo só os juros;
@@ -278,7 +282,21 @@ document.addEventListener('click',ev=>{const v=ev.target.closest('[data-drev]');
   const an=ev.target.closest('[data-drea]');if(an&&!an.disabled){I.dreAna=an.dataset.drea;render(true);return}
   const g=ev.target.closest('[data-dreg]');if(g){I.dreAb[g.dataset.dreg]=!I.dreAb[g.dataset.dreg];render(true)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-indtab]');if(t){I.tab=t.dataset.indtab;render(true)}});
-document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';I.reg='';I.fl={};I.mes='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}else if(t.id==='indReg'){I.reg=t.value;render(true)}else if(t.id==='indMes'){I.mes=t.value;render(true)}});
+// filtro de Mês com vários meses: lista com caixas de marcar, "Todos" e Aplicar
+const MN_=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+function selMeses(ms,ano){const a2=String(ano).slice(2),txt=!ms.length?'Todos':ms.length<=3?ms.map(m=>MN_[m]+'/'+a2).join(', '):ms.length+' meses';
+  return `<div class="hint" style="position:relative">Mês<br><details class="mes-dd"><summary class="v3-sel" aria-label="Escolher os meses">${txt}</summary><div class="mes-pop" role="group" aria-label="Meses">
+    <label class="mes-o"><input type="checkbox" data-mes-todos ${ms.length?'':'checked'}> Todos</label>${MN_.map((m,i)=>`<label class="mes-o"><input type="checkbox" data-mes="${i}" ${ms.includes(i)?'checked':''}> ${m}/${a2}</label>`).join('')}
+    <div class="mes-acts"><button type="button" class="btn ghost" data-mes-limpar>Limpar</button><button type="button" class="btn" data-mes-ok>Aplicar</button></div></div></details></div>`}
+if(!document.getElementById('mesDdCss')){const st=document.createElement('style');st.id='mesDdCss';st.textContent=`.mes-dd{position:relative}.mes-dd>summary{list-style:none;cursor:pointer;min-width:120px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}.mes-dd>summary::-webkit-details-marker{display:none}
+.mes-pop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;background:var(--surface,#fff);border:1px solid var(--line,#ddd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;min-width:220px;color:var(--ink,#222)}
+.mes-o{display:flex;gap:6px;align-items:center;padding:4px 2px;font-size:13px;cursor:pointer;white-space:nowrap}.mes-o:first-child{grid-column:1/-1;border-bottom:1px solid var(--line,#ddd);padding-bottom:6px;margin-bottom:2px}
+.mes-acts{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+@media (max-width:600px){.mes-pop{position:fixed;left:12px;right:12px;top:auto;bottom:12px;min-width:0}}`;document.head.appendChild(st)}
+document.addEventListener('change',ev=>{const t=ev.target;if(t.matches?.('[data-mes-todos]')){if(t.checked)t.closest('.mes-pop').querySelectorAll('[data-mes]').forEach(c=>c.checked=false)}else if(t.matches?.('[data-mes]')){const p=t.closest('.mes-pop');p.querySelector('[data-mes-todos]').checked=![...p.querySelectorAll('[data-mes]')].some(c=>c.checked)}});
+document.addEventListener('click',ev=>{const t=ev.target.closest?.('[data-mes-ok],[data-mes-limpar]');if(!t){const ab=document.querySelector('.mes-dd[open]');if(ab&&!ab.contains(ev.target))ab.open=false;return}
+  const p=t.closest('.mes-pop');I.mes=t.matches('[data-mes-limpar]')?[]:[...p.querySelectorAll('[data-mes]:checked')].map(c=>+c.dataset.mes);render(true)});
+document.addEventListener('change',ev=>{const t=ev.target;if(t.id==='indEmp'){I.emp=t.value;I.base='';I.reg='';I.fl={};I.mes='';render(true)}else if(t.id==='indBase'){I.base=t.value;render(true)}else if(t.id==='indAno'){I.ano=+t.value;render(true)}else if(t.id==='indReg'){I.reg=t.value;render(true)}});
 // no Gestor, os links "abrir fluxo/comparativo" do painel das bases trocam de aba em vez de sair da tela
 document.addEventListener('click',ev=>{const g=ev.target.closest('[data-v3go]');if(!g||location.hash!=='#indicadores')return;const d=g.dataset.v3go;if(d==='fluxo-bi'||d==='gestao'){ev.stopImmediatePropagation();if(g.dataset.visao)S.v3.visao=g.dataset.visao;if(g.dataset.regime)S.v3.regime=g.dataset.regime;I.tab=d;render(true)}},true);
 
