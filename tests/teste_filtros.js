@@ -40,6 +40,9 @@ eval(base+`
     const t1=await pg.textContent('#view');if(!/Pago e recebido em nov\\/26/.test(t1))errs.push('competência nov sem título');
     const nb=await pg.$$eval('.v3-chart rect',x=>x.length);if(nb<4)errs.push('gráfico da competência vazio ('+nb+')');
     await shot('2-competencia-nov');
+    {const c0=await pg.textContent('.v3-cards');await pg.click('[data-v3set=intra][data-val=sem]');await pg.waitForTimeout(1500);const c1=await pg.textContent('.v3-cards');
+     if(c0===c1)errs.push('sem intragrupo não mudou os cards');if(!/Sem movimentos entre empresas/.test(await pg.textContent('.v3-imp')))errs.push('texto sem intragrupo');await shot('2b-sem-intragrupo');
+     await pg.click('[data-v3set=intra][data-val=com]');await pg.waitForTimeout(1200)}
     // filtro Regional com pesquisa e dois selecionados
     await pg.click('[data-fl=regional]');await pg.waitForTimeout(300);await pg.fill('.fl-q','norte');await pg.waitForTimeout(200);
     const nr=await pg.$$eval('.fl-list .fl-o',x=>x.length);if(nr<1)errs.push('pesquisa no filtro não achou');
